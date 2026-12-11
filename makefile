@@ -11,7 +11,7 @@ LIB_DIR = lib
 CLASSPATH = $(BIN_DIR):$(LIB_DIR)/*
 SOURCES = $(shell find $(SRC_DIR) -name "*.java")
 
-.PHONY: all compile clean run-termostato termostato run-grid grid rescate-simulado test help
+.PHONY: all compile clean run-termostato termostato run-grid grid rescate rescate-simulado test help
 
 all: compile
 
@@ -31,6 +31,11 @@ run-termostato termostato: compile
 # Ejecutar el lanzador del agente Grid
 run-grid grid: compile
 	$(JVM) -cp "$(CLASSPATH)" lanzadores.LanzadorGrid
+
+# Misión de rescate en DBA Lab. Uso: make rescate MAPA=20
+MAPA ?= 20
+rescate: compile
+	$(JVM) -Dstdout.encoding=UTF-8 -cp "$(CLASSPATH)" lanzadores.LanzadorRescate $(MAPA)
 
 # Los cuatro agentes del rescate contra un DBA Lab en memoria (sin VPN ni token)
 rescate-simulado:

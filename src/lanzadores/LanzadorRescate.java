@@ -1,5 +1,8 @@
 package lanzadores;
 
+import base.BucleAgentico;
+import base.Configuracion;
+
 import jade.core.Agent;
 import jade.core.Profile;
 import jade.core.ProfileImpl;
@@ -12,15 +15,37 @@ import rescate.AgenteBuscador;
 import rescate.AgenteElfo;
 import rescate.AgenteRudolph;
 import rescate.AgenteSanta;
+import rescate.ClienteRescate;
 import rescate.Conversacion;
+import rescate.LaboratorioDba;
 
-/**
- * Arranca los cuatro agentes del rescate. Falta el main: se añade cuando la capa de DBA Lab
- * implemente LaboratorioSanta, LaboratorioRudolph y EntornoBuscador.
- */
+/** Arranca los cuatro agentes del rescate. Uso: LanzadorRescate [20|21|22]. */
 public class LanzadorRescate {
 
     private LanzadorRescate() {}
+
+    /** El mapa se indica como argumento o en DBA_CHALLENGE_ID. */
+    public static void main(String[] args) {
+        int salida = 0;
+        try {
+            Configuracion config = new Configuracion();
+            long retoId =
+                    args.length > 0
+                            ? Long.parseLong(args[0])
+                            : config.getChallengeId()
+                                    .orElseThrow(() -> new IllegalStateException("Falta el mapa"));
+            LaboratorioDba lab = new LaboratorioDba(new ClienteRescate(config), retoId);
+            ejecutar(
+                    new AgenteSanta(lab, retoId),
+                    new AgenteBuscador(
+                            lab.entornoBuscador(), BucleAgentico.DELAY_PREDETERMINADO_MS),
+                    new AgenteRudolph(lab));
+        } catch (Exception e) {
+            System.err.println("Error en el rescate: " + e.getMessage());
+            salida = 1;
+        }
+        System.exit(salida);
+    }
 
     /** Arranca la misión y bloquea hasta que terminan Santa y el buscador. */
     public static void ejecutar(AgenteSanta santa, AgenteBuscador buscador, AgenteRudolph rudolph)

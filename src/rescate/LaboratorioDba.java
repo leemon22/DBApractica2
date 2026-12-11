@@ -1,0 +1,87 @@
+package rescate;
+
+import base.EstadoControl;
+import base.LecturaSensor;
+import base.RespuestaAccion;
+
+import com.google.gson.JsonObject;
+
+import grid.Posicion;
+
+import java.io.IOException;
+
+/** DBA Lab de verdad: operaciones de Santa y Rudolph, y el entorno del buscador. */
+public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
+
+    private final ClienteRescate cliente;
+    private final int santa;
+    private final int rudolph;
+    private final int buscador;
+
+    /** Descubre los participantes del reto; no crea ningún run. */
+    public LaboratorioDba(ClienteRescate cliente, long retoId)
+            throws IOException, InterruptedException {
+        this.cliente = cliente;
+        var roles = cliente.getRoles(retoId);
+        santa = roles.get("SANTA");
+        rudolph = roles.get("RUDOLPH");
+        buscador = roles.get("PRINCIPAL");
+    }
+
+    public EntornoBuscador entornoBuscador() {
+        return new EntornoBuscadorDba(cliente, buscador);
+    }
+
+    @Override
+    public EstadoControl crearRun(long retoId) throws IOException, InterruptedException {
+        return cliente.iniciarRun(retoId);
+    }
+
+    @Override
+    public EstadoControl validar(String runId) throws IOException, InterruptedException {
+        return cliente.actuar(runId, santa, "grid.rescue.validate", null).control();
+    }
+
+    @Override
+    public EstadoControl entregar(String runId) throws IOException, InterruptedException {
+        return cliente.actuar(runId, santa, "grid.rescue.deliver", null).control();
+    }
+
+    @Override
+    public void cerrarRun(String runId) throws IOException, InterruptedException {
+        if (cliente.consultarEstado(runId).isActivo()) cliente.cerrarRun(runId);
+    }
+
+    @Override
+    public Objetivo primerObjetivo(String runId)
+            throws IOException, InterruptedException, FalloMision {
+        JsonObject request = new JsonObject();
+        request.addProperty("kind", "FIRST");
+        return avanzar(runId, request);
+    }
+
+    @Override
+    public Objetivo confirmarRecogida(String runId, int idReno)
+            throws IOException, InterruptedException, FalloMision {
+        JsonObject request = new JsonObject();
+        request.addProperty("kind", "CONFIRM");
+        request.addProperty("objectiveId", idReno);
+        return avanzar(runId, request);
+    }
+
+    private Objetivo avanzar(String runId, JsonObject request)
+            throws IOException, InterruptedException, FalloMision {
+        RespuestaAccion respuesta =
+                cliente.actuar(runId, rudolph, "grid.rescue.next-objective", request);
+        // Una acción aplicada también puede haber hecho fracasar el run.
+        if (!respuesta.isAplicada() || !respuesta.control().isActivo()) {
+            String motivo = respuesta.control().motivo().orElse(respuesta.reasonCode());
+            throw new FalloMision(String.valueOf(motivo));
+        }
+        LecturaSensor lectura = cliente.leer(runId, rudolph, "grid.rescue.objective");
+        return new Objetivo(
+                Objetivo.Tipo.valueOf(lectura.getString("kind")),
+                lectura.getInt("id"),
+                new Posicion(lectura.getInt("x"), lectura.getInt("y")));
+    }
+}

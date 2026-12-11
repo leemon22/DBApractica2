@@ -31,6 +31,6 @@ El primer mensaje de cada conversación fija destinatario, performativa, protoco
 | El buscador no puede seguir | `FAILURE` a Santa, que cierra el run si sigue abierto |
 | La entrega no es válida | `FAILURE` de Santa, en finlandés |
 
-## Lo que falta conectar
+## Conexión con DBA Lab
 
-La capa de DBA Lab tiene que implementar `LaboratorioSanta`, `LaboratorioRudolph` y `EntornoBuscador`. Cada agente recibe la suya en el constructor, y `LanzadorRescate.ejecutar` arranca los cuatro.
+`LaboratorioDba` y `EntornoBuscadorDba` conectan los agentes con DBA Lab. Falta recuperar una acción cuya respuesta se pierde (`GET actions/last`). Se lanza con `make rescate MAPA=20`.
