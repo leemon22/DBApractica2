@@ -2,7 +2,7 @@
 # DBA · Práctica 2 — Contexto compartido y guía de continuidad
 
 **Asignatura:** Diseño Basado en Agentes (UGR) · Curso 2026/2027  
-**Última actualización del contexto:** 24/11/2026
+**Última actualización del contexto:** 11/12/2026 (la sección 10 recoge la Práctica 3)
 **Uso previsto:** incorporar este documento al repositorio y proporcionarlo como contexto a los asistentes de IA de los cuatro integrantes. **No sustituye los guiones oficiales ni el código fuente.**
 
 > **Regla de trabajo para cualquier asistente:** distinguir entre **requisito del profesor**, **decisión del grupo**, **hecho verificado** y **pendiente de verificar**. Nunca tratar una compilación como prueba de funcionamiento, ni una ejecución correcta como validación definitiva del diseño. Revisar primero la versión más reciente de la rama correspondiente y los documentos docentes antes de proponer cambios.
@@ -548,6 +548,41 @@ Al recibir este archivo, procede así:
 8. Recuerda que **Termostato ya tiene ejecuciones `SUCCEEDED` (368, 382 y 1686)**; prioriza revisión/integración/defensa antes de generar ejecuciones idénticas sin propósito.
 9. En Grid, diseña la navegación considerando percepción parcial, obstáculos terminales y energía limitada. El algoritmo acordado es el seguimiento de muros de la sección 7.2 (indicación del profesor), y la política entregada es `PoliticaGridV2` (7.14); no propongas sustituirlo por A* u otro planificador sin que el grupo lo decida. Antes de gastar runs en DBA Lab, prueba cualquier cambio de política con `test/grid/BancoMapasGrid.java`.
 10. Documenta qué se cambió, por qué, qué resultado produjo y qué queda por revisar para el resto del grupo.
+
+## 10. Práctica 3: misión de rescate (desde el 11/12/2026)
+
+**Guion:** *Práctica 3. Comunicación entre agentes* y guía de la API de rescate (`guia-api-rescate-dba-lab-en.md`). **[DOCENTE]** Entrega del código y de los retos el **miércoles 16/12/2026**; defensa y vídeo el **viernes 18/12/2026**. Solo puntúa el mapa más difícil resuelto: reto **20** (100×100, 4 puntos), **21** (1.000×1.000, 7) y **22** (10.000×10.000, 10).
+
+**Indicaciones del profesor en clase (11/12) [DOCENTE]:** FIPA ACL con destinatario y performativa correctos; el protocolo empieza con un CFP; todas las respuestas con `createReply()`; las performativas temporales quedan fuera; diagrama de secuencia para enseñarlo la semana del 14/12; el delay pasa del cliente HTTP al bucle agéntico.
+
+### 10.1 Estado [VERIFICADO, 11/12/2026]
+
+| Reto | Run | Resultado |
+|---|---|---|
+| 20 (M1) | 4549 | `SUCCEEDED` / `RESCUE_DELIVERED`, ~400 movimientos |
+| 21 (M2) | 4550 | `SUCCEEDED` / `RESCUE_DELIVERED`, ~4.500 movimientos en 20 min, sobraron ~2.600 de energía |
+| 22 (M3) | 4557 | Perdido. 14.500 movimientos en una hora sin llegar al primer reno (rodeaba un muro); se cortó al cerrar el portátil y la VPN |
+
+Los 7 puntos del M2 están asegurados. **El M3 no es viable con `PoliticaGridV2`**: 60.000 de energía y unos 0,25 s por movimiento. Hace falta la navegación con memoria del mapa (Rodrigo) antes de gastar otro run.
+
+### 10.2 Qué hay en la rama `martin/p3-protocolo`
+
+- **Paquete `rescate`:** `AgenteSanta`, `AgenteBuscador`, `AgenteRudolph` y `AgenteElfo`. Cada uno recibe por constructor lo que necesita; `LanzadorRescate` los arranca con `acceptNewAgent`, sin argumentos de JADE.
+- **Protocolo:** `docs/protocolo.md` y `docs/diagrama-secuencia.{puml,svg,png}`. CFP solo al buscador; la entrega cierra el mismo Contract Net con `INFORM`; Rudolph responde `AGREE` y después `INFORM`. **[POR VALIDAR]** con el profesor.
+- **Conexión con DBA Lab:** `ClienteRescate` (rutas `/agents/{agentTypeId}` y roles de `GET /challenges/{id}`), `LaboratorioDba` (Santa y Rudolph) y `EntornoBuscadorDba`. Esto cubre buena parte de la tarea de Pedro del plan: revisarlo en lugar de rehacerlo.
+- **Recuperación ante cortes:** si se pierde la respuesta de una acción, se consulta `GET actions/last` y solo se repite si no quedó registrada; las lecturas se repiten. Hasta 4 minutos de espera.
+- **Cambios en `base` (acordar con quien lo mantiene):** la pausa de 50 ms está en `BucleAgentico` (una por ciclo); el bucle no actúa si una lectura revela que el run terminó (bug 7.10); `consultarEstado` y `cerrarRun` leen el control sin envolver, que es como responde el servidor; nueva excepción `ErrorHttp` con el código HTTP.
+
+### 10.3 Cómo probar
+
+- Sin VPN ni token: `make rescate-simulado` ejecuta los cuatro agentes contra un DBA Lab en memoria (`test/rescate`). `rescate.RecuperacionPrueba` simula cortes de red. Las dos están en `ant pruebas-locales`.
+- En DBA Lab: copiar el `config.properties` propio a la raíz del proyecto y ejecutar `make rescate MAPA=20` (o 21, 22). Cada intento crea un run con el token propio. Para el 22: equipo enchufado, sin suspender, con la VPN conectada y sin otros runs abiertos.
+
+### 10.4 Pendiente
+
+- Navegación para el M3 (Rodrigo): memoria del mapa entre destinos y un plan B ante ciclos. Probarla primero en el banco local.
+- Menos peticiones por paso (ahora tres lecturas y un movimiento) para acortar el M3.
+- Enseñar el diagrama de secuencia al profesor y cerrar la memoria y el vídeo (Cristina).
 
 ---
 
