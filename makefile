@@ -11,7 +11,7 @@ LIB_DIR = lib
 CLASSPATH = $(BIN_DIR):$(LIB_DIR)/*
 SOURCES = $(shell find $(SRC_DIR) -name "*.java")
 
-.PHONY: all compile clean run-termostato termostato run-grid grid test help
+.PHONY: all compile clean run-termostato termostato run-grid grid rescate-simulado test help
 
 all: compile
 
@@ -32,6 +32,12 @@ run-termostato termostato: compile
 run-grid grid: compile
 	$(JVM) -cp "$(CLASSPATH)" lanzadores.LanzadorGrid
 
+# Los cuatro agentes del rescate contra un DBA Lab en memoria (sin VPN ni token)
+rescate-simulado:
+	@mkdir -p build/simulado
+	$(JC) -encoding $(ENCODING) -cp "$(LIB_DIR)/*" -d build/simulado $(SOURCES) $(shell find test/rescate -name "*.java")
+	$(JVM) -Dstdout.encoding=UTF-8 -cp "build/simulado:$(LIB_DIR)/*" rescate.ProtocoloRescatePrueba
+
 # Pruebas aisladas, sin acceso a DBA Lab
 test:
 	$(ANT) pruebas-locales
@@ -42,6 +48,7 @@ help:
 	@echo "  make compile         - Compila todo el código fuente en $(BIN_DIR)"
 	@echo "  make termostato      - Compila y arranca el agente Termostato"
 	@echo "  make grid            - Compila y arranca el agente Grid"
+	@echo "  make rescate-simulado - Misión de rescate completa sin DBA Lab"
 	@echo "  make test            - Ejecuta todas las pruebas locales sin VPN"
 	@echo "  make clean           - Elimina los binarios compilados"
 	@echo "  make help            - Muestra este mensaje de ayuda"

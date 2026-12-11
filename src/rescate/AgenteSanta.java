@@ -1,0 +1,178 @@
+package rescate;
+
+import base.EstadoControl;
+
+import jade.core.Agent;
+import jade.core.behaviours.SimpleBehaviour;
+import jade.domain.FIPANames;
+import jade.lang.acl.ACLMessage;
+
+/**
+ * Inicia el Contract Net: busca voluntario, crea y valida el run, y al final comprueba la entrega.
+ * Es el dueño del run, así que es quien lo cierra si la misión se abandona.
+ */
+public class AgenteSanta extends Agent {
+
+    public static final String DESPEDIDA = "HoHoHo!";
+    private static final String ENTREGADO = "RESCUE_DELIVERED";
+    private static final String RECHAZADO = "RESCUE_CANDIDATE_REJECTED";
+
+    private final ContextoRescate contexto = ContextoRescate.actual();
+    private String runId;
+    private boolean runAbierto;
+
+    @Override
+    protected void setup() {
+        addBehaviour(new Mision());
+    }
+
+    @Override
+    protected void takeDown() {
+        if (!runAbierto) return;
+        try {
+            contexto.santa().cerrarRun(runId);
+        } catch (Exception e) {
+            System.err.println("Santa no ha podido cerrar el run: " + e.getMessage());
+        }
+    }
+
+    private enum Estado {
+        BUSCAR_VOLUNTARIO,
+        ESPERAR_PROPUESTA,
+        ESPERAR_ENTREGA,
+        FIN
+    }
+
+    private final class Mision extends SimpleBehaviour {
+        private Estado estado = Estado.BUSCAR_VOLUNTARIO;
+        private String conversacion;
+        private int intento;
+
+        @Override
+        public void action() {
+            try {
+                switch (estado) {
+                    case BUSCAR_VOLUNTARIO -> buscarVoluntario();
+                    case ESPERAR_PROPUESTA -> esperarPropuesta();
+                    case ESPERAR_ENTREGA -> esperarEntrega();
+                    case FIN -> {}
+                }
+            } catch (ErrorProtocolo e) {
+                System.err.println("Santa: " + e.getMessage());
+                estado = Estado.FIN;
+            }
+        }
+
+        private void buscarVoluntario() {
+            intento++;
+            conversacion = Conversacion.nuevoId("mision");
+            Conversacion.iniciar(
+                    myAgent,
+                    ACLMessage.CFP,
+                    Conversacion.BUSCADOR,
+                    FIPANames.InteractionProtocol.FIPA_CONTRACT_NET,
+                    conversacion,
+                    Idioma.DE_SANTA.envolver("Looking for a volunteer."));
+            estado = Estado.ESPERAR_PROPUESTA;
+        }
+
+        private void esperarPropuesta() throws ErrorProtocolo {
+            ACLMessage propuesta =
+                    Conversacion.esperar(
+                            myAgent,
+                            Conversacion.de(Conversacion.BUSCADOR, conversacion),
+                            Conversacion.ESPERA_MS,
+                            ACLMessage.PROPOSE,
+                            ACLMessage.REFUSE);
+            if (propuesta.getPerformative() == ACLMessage.REFUSE) {
+                estado = Estado.FIN;
+                return;
+            }
+            exigirFinlandes(propuesta);
+
+            String motivo;
+            try {
+                runId = contexto.santa().crearRun(contexto.retoId()).runId();
+                runAbierto = true;
+                EstadoControl control = contexto.santa().validar(runId);
+                runAbierto = control.isActivo();
+                if (control.isActivo()) {
+                    Conversacion.responder(
+                            myAgent,
+                            propuesta,
+                            ACLMessage.ACCEPT_PROPOSAL,
+                            Idioma.DE_SANTA.envolver("Accepted runId=" + runId + "."));
+                    estado = Estado.ESPERAR_ENTREGA;
+                    return;
+                }
+                motivo = control.motivo().orElse("UNKNOWN");
+            } catch (Exception e) {
+                motivo = "LAB_ERROR";
+                System.err.println("Santa no ha podido validar: " + e.getMessage());
+            }
+
+            // Solo el sorteo merece otro intento; un error del laboratorio no.
+            boolean reintentar = RECHAZADO.equals(motivo) && intento < contexto.maxIntentos();
+            Conversacion.responder(
+                    myAgent,
+                    propuesta,
+                    ACLMessage.REJECT_PROPOSAL,
+                    Idioma.DE_SANTA.envolver(
+                            "Rejected reason=" + motivo + " retry=" + reintentar + "."));
+            estado = reintentar ? Estado.BUSCAR_VOLUNTARIO : Estado.FIN;
+        }
+
+        /** El recorrido puede durar horas: aquí se espera sin límite. */
+        private void esperarEntrega() throws ErrorProtocolo {
+            ACLMessage aviso =
+                    Conversacion.esperar(
+                            myAgent,
+                            Conversacion.de(Conversacion.BUSCADOR, conversacion),
+                            0,
+                            ACLMessage.INFORM,
+                            ACLMessage.FAILURE);
+            estado = Estado.FIN;
+            if (aviso.getPerformative() == ACLMessage.FAILURE) return; // takeDown cierra el run
+            exigirFinlandes(aviso);
+
+            String motivo;
+            try {
+                EstadoControl control = contexto.santa().entregar(runId);
+                runAbierto = control.isActivo();
+                motivo = control.motivo().orElse("UNKNOWN");
+                if (control.runStatus() == EstadoControl.RunStatus.SUCCEEDED
+                        && ENTREGADO.equals(motivo)) {
+                    Conversacion.responder(myAgent, aviso, ACLMessage.INFORM, DESPEDIDA);
+                    return;
+                }
+            } catch (Exception e) {
+                motivo = "LAB_ERROR";
+                System.err.println("Santa no ha podido comprobar la entrega: " + e.getMessage());
+            }
+            Conversacion.responder(
+                    myAgent,
+                    aviso,
+                    ACLMessage.FAILURE,
+                    Idioma.DE_SANTA.envolver("Not delivered reason=" + motivo + "."));
+        }
+
+        /** Santa solo entiende los mensajes que han pasado por el elfo. */
+        private void exigirFinlandes(ACLMessage mensaje) throws ErrorProtocolo {
+            if (Idioma.PARA_SANTA.cuerpo(mensaje.getContent()).isEmpty()) {
+                Conversacion.noEntendido(myAgent, mensaje);
+                throw new ErrorProtocolo("No entiendo: " + mensaje.getContent());
+            }
+        }
+
+        @Override
+        public boolean done() {
+            return estado == Estado.FIN;
+        }
+
+        @Override
+        public int onEnd() {
+            doDelete();
+            return 0;
+        }
+    }
+}
