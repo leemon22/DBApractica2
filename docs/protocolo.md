@@ -33,4 +33,4 @@ El primer mensaje de cada conversación fija destinatario, performativa, protoco
 
 ## Conexión con DBA Lab
 
-`LaboratorioDba` y `EntornoBuscadorDba` conectan los agentes con DBA Lab. Falta recuperar una acción cuya respuesta se pierde (`GET actions/last`). Se lanza con `make rescate MAPA=20`.
+`LaboratorioDba` y `EntornoBuscadorDba` conectan los agentes con DBA Lab. Si se pierde la respuesta de una acción, `ClienteRescate` consulta `GET actions/last` y solo la repite si no quedó registrada. Se lanza con `make rescate MAPA=20`.

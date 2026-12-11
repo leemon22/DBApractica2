@@ -227,7 +227,8 @@ public class ClienteHttpDba {
             } catch (Exception ignored) {
                 // Si no es un JSON estructurado con code/message, se mantiene el cuerpo original
             }
-            throw new IllegalStateException(
+            throw new ErrorHttp(
+                    respuesta.statusCode(),
                     "Error HTTP " + respuesta.statusCode() + " en " + path + " -> " + detalle);
         }
     }

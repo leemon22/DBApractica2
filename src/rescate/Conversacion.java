@@ -18,8 +18,8 @@ public final class Conversacion {
     public static final String RUDOLPH = "rudolph";
     public static final String ELFO = "elfo";
 
-    /** Margen para respuestas locales o que dependen de unas pocas peticiones a DBA Lab. */
-    public static final long ESPERA_MS = 120_000;
+    /** Margen para una respuesta. Supera lo que tarda el cliente en rendirse ante un corte de red. */
+    public static final long ESPERA_MS = 300_000;
 
     private static final Pattern RUN = Pattern.compile("runId=([\\w-]+)");
     private static final AtomicLong CONTADOR = new AtomicLong();
