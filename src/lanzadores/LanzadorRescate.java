@@ -1,5 +1,6 @@
 package lanzadores;
 
+import jade.core.Agent;
 import jade.core.Profile;
 import jade.core.ProfileImpl;
 import jade.core.Runtime;
@@ -11,7 +12,6 @@ import rescate.AgenteBuscador;
 import rescate.AgenteElfo;
 import rescate.AgenteRudolph;
 import rescate.AgenteSanta;
-import rescate.ContextoRescate;
 import rescate.Conversacion;
 
 /**
@@ -23,8 +23,8 @@ public class LanzadorRescate {
     private LanzadorRescate() {}
 
     /** Arranca la misión y bloquea hasta que terminan Santa y el buscador. */
-    public static void ejecutar(ContextoRescate contexto) throws Exception {
-        ContextoRescate.instalar(contexto);
+    public static void ejecutar(AgenteSanta santa, AgenteBuscador buscador, AgenteRudolph rudolph)
+            throws Exception {
         Profile perfil = new ProfileImpl();
         perfil.setParameter(Profile.GUI, "false");
         perfil.setParameter(Profile.MAIN_PORT, System.getProperty("dba.jade.port", "1099"));
@@ -33,21 +33,21 @@ public class LanzadorRescate {
             throw new IllegalStateException("No se pudo iniciar JADE; comprueba el puerto");
         try {
             // Santa va la última: su CFP tiene que encontrar ya a los demás.
-            arrancar(contenedor, Conversacion.ELFO, AgenteElfo.class);
-            arrancar(contenedor, Conversacion.RUDOLPH, AgenteRudolph.class);
-            AgentController buscador =
-                    arrancar(contenedor, Conversacion.BUSCADOR, AgenteBuscador.class);
-            AgentController santa = arrancar(contenedor, Conversacion.SANTA, AgenteSanta.class);
-            esperarFin(buscador);
-            esperarFin(santa);
+            arrancar(contenedor, Conversacion.ELFO, new AgenteElfo());
+            arrancar(contenedor, Conversacion.RUDOLPH, rudolph);
+            AgentController finBuscador = arrancar(contenedor, Conversacion.BUSCADOR, buscador);
+            AgentController finSanta = arrancar(contenedor, Conversacion.SANTA, santa);
+            esperarFin(finBuscador);
+            esperarFin(finSanta);
         } finally {
             contenedor.kill();
         }
     }
 
-    private static AgentController arrancar(
-            AgentContainer contenedor, String nombre, Class<?> clase) throws StaleProxyException {
-        AgentController agente = contenedor.createNewAgent(nombre, clase.getName(), null);
+    /** Los agentes llegan ya construidos: no hacen falta argumentos de JADE. */
+    private static AgentController arrancar(AgentContainer contenedor, String nombre, Agent nuevo)
+            throws StaleProxyException {
+        AgentController agente = contenedor.acceptNewAgent(nombre, nuevo);
         agente.start();
         return agente;
     }

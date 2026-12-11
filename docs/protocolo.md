@@ -33,4 +33,4 @@ El primer mensaje de cada conversación fija destinatario, performativa, protoco
 
 ## Lo que falta conectar
 
-La capa de DBA Lab tiene que implementar `LaboratorioSanta`, `LaboratorioRudolph` y `EntornoBuscador`. `LanzadorRescate.ejecutar` recibe las tres en un `ContextoRescate`.
+La capa de DBA Lab tiene que implementar `LaboratorioSanta`, `LaboratorioRudolph` y `EntornoBuscador`. Cada agente recibe la suya en el constructor, y `LanzadorRescate.ejecutar` arranca los cuatro.

@@ -16,10 +16,21 @@ public class AgenteSanta extends Agent {
     public static final String DESPEDIDA = "HoHoHo!";
     private static final String ENTREGADO = "RESCUE_DELIVERED";
     private static final String RECHAZADO = "RESCUE_CANDIDATE_REJECTED";
+    private static final String ERROR_LAB = "LAB_ERROR";
 
-    private final ContextoRescate contexto = ContextoRescate.actual();
+    /** Candidaturas que se prueban si el sorteo rechaza al buscador. */
+    static final int MAX_INTENTOS = 20;
+
+    private final LaboratorioSanta lab;
+    private final long retoId;
     private String runId;
     private boolean runAbierto;
+
+    /** El reto es el mapa: 20 (100x100), 21 (1.000x1.000) o 22 (10.000x10.000). */
+    public AgenteSanta(LaboratorioSanta lab, long retoId) {
+        this.lab = lab;
+        this.retoId = retoId;
+    }
 
     @Override
     protected void setup() {
@@ -30,7 +41,7 @@ public class AgenteSanta extends Agent {
     protected void takeDown() {
         if (!runAbierto) return;
         try {
-            contexto.santa().cerrarRun(runId);
+            lab.cerrarRun(runId);
         } catch (Exception e) {
             System.err.println("Santa no ha podido cerrar el run: " + e.getMessage());
         }
@@ -89,30 +100,36 @@ public class AgenteSanta extends Agent {
                 return;
             }
             exigirFinlandes(propuesta);
-
-            String motivo;
             try {
-                runId = contexto.santa().crearRun(contexto.retoId()).runId();
-                runAbierto = true;
-                EstadoControl control = contexto.santa().validar(runId);
-                runAbierto = control.isActivo();
-                if (control.isActivo()) {
-                    Conversacion.responder(
-                            myAgent,
-                            propuesta,
-                            ACLMessage.ACCEPT_PROPOSAL,
-                            Idioma.DE_SANTA.envolver("Accepted runId=" + runId + "."));
-                    estado = Estado.ESPERAR_ENTREGA;
-                    return;
-                }
-                motivo = control.motivo().orElse("UNKNOWN");
+                EstadoControl control = validarCandidato();
+                if (control.isActivo()) aceptar(propuesta);
+                else rechazar(propuesta, control.motivo().orElse("UNKNOWN"));
             } catch (Exception e) {
-                motivo = "LAB_ERROR";
                 System.err.println("Santa no ha podido validar: " + e.getMessage());
+                rechazar(propuesta, ERROR_LAB);
             }
+        }
 
-            // Solo el sorteo merece otro intento; un error del laboratorio no.
-            boolean reintentar = RECHAZADO.equals(motivo) && intento < contexto.maxIntentos();
+        private EstadoControl validarCandidato() throws Exception {
+            runId = lab.crearRun(retoId).runId();
+            runAbierto = true;
+            EstadoControl control = lab.validar(runId);
+            runAbierto = control.isActivo();
+            return control;
+        }
+
+        private void aceptar(ACLMessage propuesta) {
+            Conversacion.responder(
+                    myAgent,
+                    propuesta,
+                    ACLMessage.ACCEPT_PROPOSAL,
+                    Idioma.DE_SANTA.envolver("Accepted runId=" + runId + "."));
+            estado = Estado.ESPERAR_ENTREGA;
+        }
+
+        /** Solo el sorteo merece otro intento; un error del laboratorio no. */
+        private void rechazar(ACLMessage propuesta, String motivo) {
+            boolean reintentar = RECHAZADO.equals(motivo) && intento < MAX_INTENTOS;
             Conversacion.responder(
                     myAgent,
                     propuesta,
@@ -135,25 +152,32 @@ public class AgenteSanta extends Agent {
             if (aviso.getPerformative() == ACLMessage.FAILURE) return; // takeDown cierra el run
             exigirFinlandes(aviso);
 
+            comprobarEntrega(aviso);
+        }
+
+        private void comprobarEntrega(ACLMessage aviso) {
+            boolean entregado = false;
             String motivo;
             try {
-                EstadoControl control = contexto.santa().entregar(runId);
+                EstadoControl control = lab.entregar(runId);
                 runAbierto = control.isActivo();
                 motivo = control.motivo().orElse("UNKNOWN");
-                if (control.runStatus() == EstadoControl.RunStatus.SUCCEEDED
-                        && ENTREGADO.equals(motivo)) {
-                    Conversacion.responder(myAgent, aviso, ACLMessage.INFORM, DESPEDIDA);
-                    return;
-                }
+                entregado =
+                        control.runStatus() == EstadoControl.RunStatus.SUCCEEDED
+                                && ENTREGADO.equals(motivo);
             } catch (Exception e) {
-                motivo = "LAB_ERROR";
                 System.err.println("Santa no ha podido comprobar la entrega: " + e.getMessage());
+                motivo = ERROR_LAB;
             }
-            Conversacion.responder(
-                    myAgent,
-                    aviso,
-                    ACLMessage.FAILURE,
-                    Idioma.DE_SANTA.envolver("Not delivered reason=" + motivo + "."));
+            if (entregado) {
+                Conversacion.responder(myAgent, aviso, ACLMessage.INFORM, DESPEDIDA);
+            } else {
+                Conversacion.responder(
+                        myAgent,
+                        aviso,
+                        ACLMessage.FAILURE,
+                        Idioma.DE_SANTA.envolver("Not delivered reason=" + motivo + "."));
+            }
         }
 
         /** Santa solo entiende los mensajes que han pasado por el elfo. */

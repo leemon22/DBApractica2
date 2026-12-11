@@ -1,12 +1,11 @@
 package rescate;
 
+import grid.PoliticaGridV2;
+
 import jade.core.Agent;
 import jade.core.behaviours.SimpleBehaviour;
 import jade.domain.FIPANames;
 import jade.lang.acl.ACLMessage;
-
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Se ofrece a Santa, pide los destinos a Rudolph, navega y declara la entrega. Todo lo que cruza
@@ -14,7 +13,14 @@ import java.util.regex.Pattern;
  */
 public class AgenteBuscador extends Agent {
 
-    private static final Pattern RUN = Pattern.compile("runId=([\\w-]+)");
+    private final EntornoBuscador entorno;
+    private final long delayMs;
+    private final Traductor traductor = new Traductor(this);
+
+    public AgenteBuscador(EntornoBuscador entorno, long delayMs) {
+        this.entorno = entorno;
+        this.delayMs = delayMs;
+    }
 
     @Override
     protected void setup() {
@@ -33,14 +39,12 @@ public class AgenteBuscador extends Agent {
     }
 
     private final class Protocolo extends SimpleBehaviour {
-        private final ContextoRescate contexto = ContextoRescate.actual();
         private Estado estado = Estado.ESPERAR_CFP;
         private ACLMessage ultimoDeSanta;
         private ACLMessage ultimoDeRudolph;
         private boolean comprometido; // Santa ha aceptado y espera noticias
         private String runId;
         private String conversacionDestinos;
-        private EntornoBuscador entorno;
         private Objetivo objetivo;
         private BucleNavegacion navegacion;
 
@@ -69,7 +73,7 @@ public class AgenteBuscador extends Agent {
                             Conversacion.de(Conversacion.SANTA),
                             Conversacion.ESPERA_MS,
                             ACLMessage.CFP);
-            traducir(ultimoDeSanta.getContent());
+            traductor.entender(ultimoDeSanta);
             responderASanta(ACLMessage.PROPOSE, "I volunteer.");
             estado = Estado.ESPERAR_DECISION;
         }
@@ -85,15 +89,14 @@ public class AgenteBuscador extends Agent {
                             ACLMessage.REJECT_PROPOSAL);
             boolean aceptado = ultimoDeSanta.getPerformative() == ACLMessage.ACCEPT_PROPOSAL;
             comprometido = aceptado;
-            String decision = traducir(ultimoDeSanta.getContent());
+            String decision = traductor.entender(ultimoDeSanta);
             if (!aceptado) {
                 estado = decision.contains("retry=true") ? Estado.ESPERAR_CFP : Estado.FIN;
                 return;
             }
-            Matcher m = RUN.matcher(decision);
-            if (!m.find()) throw new ErrorProtocolo("Santa no ha dado el runId: " + decision);
-            runId = m.group(1);
-            entorno = contexto.entornoBuscador().get();
+            runId =
+                    Conversacion.leerRunId(decision)
+                            .orElseThrow(() -> new ErrorProtocolo("Falta el runId: " + decision));
             entorno.unirse(runId);
             estado = Estado.PEDIR_DESTINO;
         }
@@ -133,8 +136,8 @@ public class AgenteBuscador extends Agent {
             entorno.fijarObjetivo(objetivo.posicion());
             navegacion =
                     new BucleNavegacion(
-                            myAgent, entorno, contexto.politica().get(), this::finDelTramo);
-            navegacion.setDelayMs(contexto.delayMs());
+                            myAgent, entorno, new PoliticaGridV2(), this::finDelTramo);
+            navegacion.setDelayMs(delayMs);
             addBehaviour(navegacion);
             estado = Estado.NAVEGAR;
         }
@@ -171,7 +174,7 @@ public class AgenteBuscador extends Agent {
                             ACLMessage.INFORM,
                             ACLMessage.FAILURE);
             if (despedida.getPerformative() == ACLMessage.FAILURE)
-                throw new ErrorProtocolo(traducir(despedida.getContent()));
+                throw new ErrorProtocolo(traductor.entender(despedida));
             // HoHoHo! se entiende sin el elfo.
             if (!AgenteSanta.DESPEDIDA.equals(despedida.getContent()))
                 throw new ErrorProtocolo("Despedida inesperada: " + despedida.getContent());
@@ -193,26 +196,8 @@ public class AgenteBuscador extends Agent {
         }
 
         private void responderASanta(int performativa, String cuerpo) throws ErrorProtocolo {
-            String finlandes = traducir(Idioma.GENERACION_Z.envolver(cuerpo));
-            Conversacion.responder(myAgent, ultimoDeSanta, performativa, finlandes);
-        }
-
-        /** Cada traducción es una conversación FIPA Request con el elfo. */
-        private String traducir(String texto) throws ErrorProtocolo {
-            String conversacion = Conversacion.nuevoId("traduccion");
-            Conversacion.iniciar(
-                    myAgent,
-                    ACLMessage.REQUEST,
-                    Conversacion.ELFO,
-                    FIPANames.InteractionProtocol.FIPA_REQUEST,
-                    conversacion,
-                    texto);
-            return Conversacion.esperar(
-                            myAgent,
-                            Conversacion.de(Conversacion.ELFO, conversacion),
-                            Conversacion.ESPERA_MS,
-                            ACLMessage.INFORM)
-                    .getContent();
+            Conversacion.responder(
+                    myAgent, ultimoDeSanta, performativa, traductor.paraSanta(cuerpo));
         }
 
         @Override

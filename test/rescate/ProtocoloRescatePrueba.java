@@ -2,8 +2,6 @@ package rescate;
 
 import base.EstadoControl.RunStatus;
 
-import grid.PoliticaGridV2;
-
 import lanzadores.LanzadorRescate;
 
 import java.io.ByteArrayOutputStream;
@@ -18,7 +16,7 @@ public final class ProtocoloRescatePrueba {
         probarIdioma();
 
         var exito = new LaboratorioSimulado(2, false, -1);
-        String traza = ejecutar(exito, 20);
+        String traza = ejecutar(exito);
         exigir(exito.estado() == RunStatus.SUCCEEDED, "Debía entregarse: " + exito.motivo());
         exigir(exito.runsCreados == 3, "Dos rechazos del sorteo exigen tres runs");
         exigir(exito.cierres == 0, "Un run entregado no se cierra");
@@ -31,17 +29,17 @@ public final class ProtocoloRescatePrueba {
         exigir(!traza.contains("NOT-UNDERSTOOD"), "Nadie debe perderse");
 
         var rechazado = new LaboratorioSimulado(99, false, -1);
-        ejecutar(rechazado, 3);
-        exigir(rechazado.runsCreados == 3, "Santa se rinde tras el máximo de intentos");
+        ejecutar(rechazado);
+        exigir(rechazado.runsCreados == AgenteSanta.MAX_INTENTOS, "Santa se rinde tras el máximo de intentos");
 
         var malaRecogida = new LaboratorioSimulado(0, true, -1);
-        traza = ejecutar(malaRecogida, 3);
+        traza = ejecutar(malaRecogida);
         exigir(malaRecogida.estado() == RunStatus.FAILED, "La recogida debía fallar");
         exigir(traza.contains("[rudolph -> buscador] FAILURE"), "Rudolph avisa del fallo");
         exigir(traza.contains("[buscador -> santa] FAILURE"), "El buscador avisa a Santa");
 
         var caducado = new LaboratorioSimulado(0, false, 5);
-        ejecutar(caducado, 3);
+        ejecutar(caducado);
         exigir(caducado.movimientos == 5, "Con el run cerrado no se actúa más");
 
         System.out.println("PROTOCOLO_RESCATE_OK (" + exito.movimientos + " movimientos)");
@@ -62,7 +60,7 @@ public final class ProtocoloRescatePrueba {
         exigir(Idioma.traducir(null).isEmpty(), "Sin contenido");
     }
 
-    private static String ejecutar(LaboratorioSimulado lab, int intentos) throws Exception {
+    private static String ejecutar(LaboratorioSimulado lab) throws Exception {
         try (ServerSocket puerto = new ServerSocket(0)) {
             System.setProperty("dba.jade.port", "" + puerto.getLocalPort());
         }
@@ -71,8 +69,9 @@ public final class ProtocoloRescatePrueba {
         System.setOut(new PrintStream(copia, true, StandardCharsets.UTF_8));
         try {
             LanzadorRescate.ejecutar(
-                    new ContextoRescate(
-                            20, lab, lab, lab::entornoBuscador, PoliticaGridV2::new, intentos, 0));
+                    new AgenteSanta(lab, 20),
+                    new AgenteBuscador(lab.entornoBuscador(), 0),
+                    new AgenteRudolph(lab));
         } finally {
             System.setOut(consola);
         }

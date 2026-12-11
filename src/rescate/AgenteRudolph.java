@@ -13,8 +13,13 @@ import java.util.regex.Pattern;
  */
 public class AgenteRudolph extends Agent {
 
-    private static final Pattern RUN = Pattern.compile("runId=([\\w-]+)");
     private static final Pattern LLEGADA = Pattern.compile("arrived id=(\\d+)");
+
+    private final LaboratorioRudolph lab;
+
+    public AgenteRudolph(LaboratorioRudolph lab) {
+        this.lab = lab;
+    }
 
     @Override
     protected void setup() {
@@ -28,7 +33,6 @@ public class AgenteRudolph extends Agent {
     }
 
     private final class Guia extends SimpleBehaviour {
-        private final LaboratorioRudolph lab = ContextoRescate.actual().rudolph();
         private Estado estado = Estado.ESPERAR_PETICION;
         private String conversacion;
         private String runId;
@@ -52,12 +56,11 @@ public class AgenteRudolph extends Agent {
             ACLMessage peticion =
                     Conversacion.esperar(
                             myAgent, Conversacion.de(Conversacion.BUSCADOR), 0, ACLMessage.REQUEST);
-            Matcher m = RUN.matcher(String.valueOf(peticion.getContent()));
-            if (!m.matches()) {
+            runId = Conversacion.leerRunId(peticion.getContent()).orElse(null);
+            if (runId == null) {
                 Conversacion.responder(myAgent, peticion, ACLMessage.REFUSE, "Falta el runId");
                 return;
             }
-            runId = m.group(1);
             conversacion = peticion.getConversationId();
             Conversacion.responder(myAgent, peticion, ACLMessage.AGREE, peticion.getContent());
             comunicarObjetivo(peticion, () -> lab.primerObjetivo(runId));
@@ -74,7 +77,10 @@ public class AgenteRudolph extends Agent {
             // Confirmar un reno que no toca haría fracasar el run: se comprueba antes.
             if (!m.matches() || Integer.parseInt(m.group(1)) != objetivo.id()) {
                 Conversacion.responder(
-                        myAgent, llegada, ACLMessage.FAILURE, "Se esperaba el reno " + objetivo.id());
+                        myAgent,
+                        llegada,
+                        ACLMessage.FAILURE,
+                        "Se esperaba el reno " + objetivo.id());
                 estado = Estado.FIN;
                 return;
             }

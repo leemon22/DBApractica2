@@ -5,7 +5,10 @@ import jade.core.Agent;
 import jade.lang.acl.ACLMessage;
 import jade.lang.acl.MessageTemplate;
 
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Envío y recepción de mensajes FIPA ACL. Todos los agentes pasan por aquí. */
 public final class Conversacion {
@@ -18,6 +21,7 @@ public final class Conversacion {
     /** Margen para respuestas locales o que dependen de unas pocas peticiones a DBA Lab. */
     public static final long ESPERA_MS = 120_000;
 
+    private static final Pattern RUN = Pattern.compile("runId=([\\w-]+)");
     private static final AtomicLong CONTADOR = new AtomicLong();
 
     private Conversacion() {}
@@ -25,6 +29,12 @@ public final class Conversacion {
     /** Identificador único, para no mezclar conversaciones. */
     public static String nuevoId(String prefijo) {
         return prefijo + "-" + CONTADOR.incrementAndGet();
+    }
+
+    /** Busca runId=... en el contenido de un mensaje. */
+    public static Optional<String> leerRunId(String contenido) {
+        Matcher m = RUN.matcher(contenido == null ? "" : contenido);
+        return m.find() ? Optional.of(m.group(1)) : Optional.empty();
     }
 
     /** Primer mensaje de una conversación: destinatario y performativa explícitos. */
