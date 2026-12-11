@@ -99,7 +99,6 @@ public final class InfraestructuraPrueba {
                     new ClienteHttpDba(
                             "http://127.0.0.1:" + servidor.getAddress().getPort() + "/api/v1/",
                             " ficticio ");
-            cliente.setTiempoEsperaMs(0);
             List<InfoReto> retos = cliente.getRetos();
             exigir(
                     retos.size() == 2 && retos.get(0).contieneSensor("grid.position"),

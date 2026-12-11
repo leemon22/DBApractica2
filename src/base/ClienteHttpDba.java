@@ -19,19 +19,15 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Comunicación con DBA Lab: autenticación, retardo y traducción de JSON a datos Java. Las
+ * Comunicación con DBA Lab: autenticación y traducción de JSON a datos Java. Las
  * peticiones comparten un timeout de 15 s y no se reintentan automáticamente: repetir un POST
  * podría crear otro run o aplicar dos movimientos.
  */
 public class ClienteHttpDba {
 
-    /** Retardo predeterminado de 50 ms entre peticiones consecutivas para proteger el servidor */
-    public static final long DELAY_PREDETERMINADO_MS = 50;
-
     private final HttpClient httpClient;
     private final String baseUrl;
     private final String token;
-    private long tiempoEsperaMs;
 
     /** Constructor por defecto: lee la URL y el token desde "config.properties". */
     public ClienteHttpDba() {
@@ -51,18 +47,7 @@ public class ClienteHttpDba {
         // Normalizamos la URL eliminando posibles barras finales accidentales
         this.baseUrl = baseUrl.replaceAll("/+$", "");
         this.token = token.trim();
-        this.tiempoEsperaMs = DELAY_PREDETERMINADO_MS;
         this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-    }
-
-    /** Pausa antes de cada petición; un valor no positivo desactiva la espera. */
-    public void setTiempoEsperaMs(long tiempoEsperaMs) {
-        this.tiempoEsperaMs = tiempoEsperaMs;
-    }
-
-    /** Retardo configurado en milisegundos. */
-    public long getTiempoEsperaMs() {
-        return tiempoEsperaMs;
     }
 
     /** GET /challenges: devuelve los retos anunciados y sus capacidades, en una lista inmutable. */
@@ -183,13 +168,6 @@ public class ClienteHttpDba {
         return primitivo.getAsString();
     }
 
-    /** Evita saturar el servidor compartido del laboratorio. */
-    private void esperarEntrePeticiones() throws InterruptedException {
-        if (tiempoEsperaMs > 0) {
-            Thread.sleep(tiempoEsperaMs);
-        }
-    }
-
     /** Prepara un GET autenticado; enviar() se encarga de ejecutarlo y validar la respuesta. */
     private JsonObject enviarGet(String path) throws IOException, InterruptedException {
         return enviar(crearPeticion(path).GET().build(), path);
@@ -204,10 +182,9 @@ public class ClienteHttpDba {
                 .timeout(Duration.ofSeconds(15));
     }
 
-    /** Aplica el mismo retardo y validación a cada petición, sin reintentos automáticos. */
+    /** Aplica la misma validación a cada petición, sin reintentos automáticos. */
     private JsonObject enviar(HttpRequest peticion, String path)
             throws IOException, InterruptedException {
-        esperarEntrePeticiones();
         HttpResponse<String> respuesta =
                 httpClient.send(peticion, HttpResponse.BodyHandlers.ofString());
         validarRespuesta(respuesta, path);
