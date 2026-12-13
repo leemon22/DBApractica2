@@ -1,0 +1,238 @@
+package rescate;
+
+import com.sun.net.httpserver.HttpServer;
+
+import grid.Direccion;
+import grid.Posicion;
+import grid.SensoresGrid;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executors;
+
+/** Pruebas unitarias de EntornoBuscadorDba: reducción de peticiones, energía opcional y fallos. */
+public final class EntornoBuscadorDbaPrueba {
+
+    private static final String CONTROL_ACTIVO = "\"control\":{\"runId\":7,\"runStatus\":\"ACTIVE\"}";
+
+    public static void main(String[] args) throws Exception {
+        probarNavegacionConCache();
+        probarSinSensorDeEnergia();
+        probarCierreEnLectura();
+        probarMovimientoRechazado();
+        System.out.println("ENTORNO_BUSCADOR_DBA_OK");
+    }
+
+    private static void probarNavegacionConCache() throws Exception {
+        var estado = new EstadoSimulado(0, 0, 10);
+        try (var srv = ServidorPrueba.iniciar(estado)) {
+            var cliente = new ClienteRescate(srv.url(), "ficticio", 0);
+            var entorno = new EntornoBuscadorDba(cliente, 3, true);
+            entorno.unirse("7");
+            entorno.fijarObjetivo(new Posicion(2, 0));
+
+            // Paso 1 (sincronización inicial): lee position, bumpers y energy.
+            SensoresGrid s1 = entorno.leerSensores();
+            exigir(s1.posicion().equals(new Posicion(0, 0)), "Posición inicial");
+            exigir(s1.energiaRestante() == 10, "Energía inicial");
+            exigir(estado.posCalls == 1 && estado.bumperCalls == 1 && estado.energyCalls == 1,
+                    "Lecturas iniciales inesperadas");
+
+            entorno.ejecutarAccion(Direccion.ESTE);
+
+            // Paso 2 (intermedio): solo debe leer bumpers; posición y energía se actualizan en local.
+            SensoresGrid s2 = entorno.leerSensores();
+            exigir(s2.posicion().equals(new Posicion(1, 0)), "Posición cacheada (1,0)");
+            exigir(s2.energiaRestante() == 9, "Energía decrementada");
+            exigir(estado.posCalls == 1 && estado.bumperCalls == 2 && estado.energyCalls == 1,
+                    "Paso intermedio debía leer solo bumpers");
+
+            entorno.ejecutarAccion(Direccion.ESTE);
+
+            // Llegada estimada (2,0): debe confirmar grid.position oficial sin leer bumpers.
+            SensoresGrid s3 = entorno.leerSensores();
+            exigir(s3.enObjetivo(), "Debe estar en objetivo");
+            exigir(s3.energiaRestante() == 8, "Energía tras llegar");
+            exigir(estado.posCalls == 2, "Debe confirmar posición oficial al llegar");
+            exigir(estado.bumperCalls == 2, "No debe leer bumpers al confirmar llegada");
+            exigir(estado.energyCalls == 1, "No debe releer energy");
+            exigir(estado.actionCalls == 2, "Dos acciones ejecutadas");
+        }
+    }
+
+    private static void probarSinSensorDeEnergia() throws Exception {
+        var estado = new EstadoSimulado(0, 0, 10);
+        try (var srv = ServidorPrueba.iniciar(estado)) {
+            var cliente = new ClienteRescate(srv.url(), "ficticio", 0);
+            var entorno = new EntornoBuscadorDba(cliente, 3, false);
+            entorno.unirse("7");
+            entorno.fijarObjetivo(new Posicion(1, 0));
+
+            SensoresGrid s = entorno.leerSensores();
+            exigir("UNLIMITED".equals(s.modoEnergia()), "Modo sin sensor de energía");
+            exigir(s.energiaRestante() == Integer.MAX_VALUE, "Energía ilimitada");
+            exigir(estado.energyCalls == 0, "No debe consultar grid.energy");
+        }
+    }
+
+    private static void probarCierreEnLectura() throws Exception {
+        var estado = new EstadoSimulado(0, 0, 10);
+        estado.terminarEnBumpers = true;
+        try (var srv = ServidorPrueba.iniciar(estado)) {
+            var cliente = new ClienteRescate(srv.url(), "ficticio", 0);
+            var entorno = new EntornoBuscadorDba(cliente, 3, false);
+            entorno.unirse("7");
+            entorno.fijarObjetivo(new Posicion(1, 0));
+
+            boolean fallo = false;
+            try {
+                entorno.leerSensores();
+            } catch (IllegalStateException esperado) {
+                fallo = true;
+            }
+            exigir(fallo, "Debe lanzar excepción si el run termina durante la lectura");
+            exigir(!entorno.isActivo(), "El entorno debe quedar inactivo");
+        }
+    }
+
+    private static void probarMovimientoRechazado() throws Exception {
+        var estado = new EstadoSimulado(0, 0, 10);
+        try (var srv = ServidorPrueba.iniciar(estado)) {
+            var cliente = new ClienteRescate(srv.url(), "ficticio", 0);
+            var entorno = new EntornoBuscadorDba(cliente, 3, false);
+            entorno.unirse("7");
+            entorno.fijarObjetivo(new Posicion(2, 0));
+
+            entorno.leerSensores();
+            estado.rechazarProximaAccion = true;
+            boolean fallo = false;
+            try {
+                entorno.ejecutarAccion(Direccion.ESTE);
+            } catch (IllegalStateException esperado) {
+                fallo = true;
+            }
+            exigir(fallo, "Debe lanzar excepción en acción rechazada");
+
+            // Al invalidar la caché tras rechazo, la siguiente lectura debe re-sincronizar position.
+            entorno.leerSensores();
+            exigir(estado.posCalls == 2, "Debe re-leer grid.position tras un rechazo");
+        }
+    }
+
+    private static final class EstadoSimulado {
+        int x;
+        int y;
+        int energia;
+        int posCalls;
+        int bumperCalls;
+        int energyCalls;
+        int actionCalls;
+        boolean terminarEnBumpers;
+        boolean rechazarProximaAccion;
+
+        EstadoSimulado(int x, int y, int energia) {
+            this.x = x;
+            this.y = y;
+            this.energia = energia;
+        }
+    }
+
+    private static final class ServidorPrueba implements AutoCloseable {
+        private final HttpServer server;
+        private final java.util.concurrent.ExecutorService hilos;
+
+        private ServidorPrueba(HttpServer server, java.util.concurrent.ExecutorService hilos) {
+            this.server = server;
+            this.hilos = hilos;
+        }
+
+        static ServidorPrueba iniciar(EstadoSimulado st) throws IOException {
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            var hilos = Executors.newCachedThreadPool();
+            server.setExecutor(hilos);
+            server.createContext(
+                    "/",
+                    e -> {
+                        String ruta = e.getRequestURI().getPath();
+                        String cuerpo =
+                                new String(
+                                        e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                        String json;
+                        if (ruta.equals("/runs/7")) {
+                            json = "{\"runId\":7,\"runStatus\":\"ACTIVE\"}";
+                        } else if (ruta.endsWith("/perceptions/grid.position")) {
+                            st.posCalls++;
+                            json =
+                                    "{\"value\":{\"x\":"
+                                            + st.x
+                                            + ",\"y\":"
+                                            + st.y
+                                            + "},"
+                                            + CONTROL_ACTIVO
+                                            + "}";
+                        } else if (ruta.endsWith("/perceptions/grid.bumpers")) {
+                            st.bumperCalls++;
+                            String ctrl =
+                                    st.terminarEnBumpers
+                                            ? "\"control\":{\"runId\":7,\"runStatus\":\"EXPIRED\",\"reasonCode\":\"TIMEOUT\"}"
+                                            : CONTROL_ACTIVO;
+                            json =
+                                    "{\"value\":{\"north\":false,\"east\":false,\"south\":false,\"west\":false},"
+                                            + ctrl
+                                            + "}";
+                        } else if (ruta.endsWith("/perceptions/grid.energy")) {
+                            st.energyCalls++;
+                            json =
+                                    "{\"value\":{\"mode\":\"FINITE\",\"remaining\":"
+                                            + st.energia
+                                            + "},"
+                                            + CONTROL_ACTIVO
+                                            + "}";
+                        } else if (ruta.endsWith("/actions")) {
+                            st.actionCalls++;
+                            if (st.rechazarProximaAccion) {
+                                st.rechazarProximaAccion = false;
+                                json =
+                                        "{\"actionId\":"
+                                                + st.actionCalls
+                                                + ",\"actionStatus\":\"REJECTED\",\"reasonCode\":\"BLOCKED\","
+                                                + CONTROL_ACTIVO
+                                                + "}";
+                            } else {
+                                if (cuerpo.contains("grid.move.east")) st.x++;
+                                st.energia--;
+                                json =
+                                        "{\"actionId\":"
+                                                + st.actionCalls
+                                                + ",\"actionStatus\":\"APPLIED\","
+                                                + CONTROL_ACTIVO
+                                                + "}";
+                            }
+                        } else {
+                            json = "{" + CONTROL_ACTIVO + "}";
+                        }
+                        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+                        e.sendResponseHeaders(200, bytes.length);
+                        e.getResponseBody().write(bytes);
+                        e.close();
+                    });
+            server.start();
+            return new ServidorPrueba(server, hilos);
+        }
+
+        String url() {
+            return "http://127.0.0.1:" + server.getAddress().getPort();
+        }
+
+        @Override
+        public void close() {
+            server.stop(0);
+            hilos.shutdownNow();
+        }
+    }
+
+    private static void exigir(boolean condicion, String mensaje) {
+        if (!condicion) throw new AssertionError(mensaje);
+    }
+}

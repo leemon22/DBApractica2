@@ -575,13 +575,18 @@ Los 7 puntos del M2 están asegurados. **El M3 no es viable con `PoliticaGridV2`
 
 ### 10.3 Cómo probar
 
-- Sin VPN ni token: `make rescate-simulado` ejecuta los cuatro agentes contra un DBA Lab en memoria (`test/rescate`). `rescate.RecuperacionPrueba` simula cortes de red. Las dos están en `ant pruebas-locales`.
+- Sin VPN ni token: `make rescate-simulado` ejecuta los cuatro agentes contra un DBA Lab en memoria (`test/rescate`). `rescate.RecuperacionPrueba` simula cortes de red y `rescate.EntornoBuscadorDbaPrueba` valida la caché de posición/energía. Todas están en `ant pruebas-locales`.
 - En DBA Lab: copiar el `config.properties` propio a la raíz del proyecto y ejecutar `make rescate MAPA=20` (o 21, 22). Cada intento crea un run con el token propio. Para el 22: equipo enchufado, sin suspender, con la VPN conectada y sin otros runs abiertos.
 
-### 10.4 Pendiente
+### 10.4 Cambios en la rama `pedro/p3-dba-optimizacion` (13/12/2026)
+
+- **Reducción de peticiones en `EntornoBuscadorDba`:** de 4 a 2 peticiones HTTP por paso intermedio (`grid.bumpers` + movimiento). La posición y la energía se mantienen en local tras cada movimiento `APPLIED`; `grid.position` se lee al inicio, tras cualquier rechazo o error, y para confirmar la llegada oficial al destino.
+- **Endurecimiento en `ClienteRescate` y `LaboratorioDba`:** consulta por `GET /actions/{actionId}` cuando una acción queda `STARTED`, verificación de `input` al recuperar con `GET /actions/last`, comprobación de `missionType == RESCUE`, roles obligatorios y soporte opcional de `grid.energy` según `sensorCodes` de `PRINCIPAL`.
+- **Pruebas:** añadida `test/rescate/EntornoBuscadorDbaPrueba.java` y ampliada `test/rescate/RecuperacionPrueba.java`.
+
+### 10.5 Pendiente
 
 - Navegación para el M3 (Rodrigo): memoria del mapa entre destinos y un plan B ante ciclos. Probarla primero en el banco local.
-- Menos peticiones por paso (ahora tres lecturas y un movimiento) para acortar el M3.
 - Enseñar el diagrama de secuencia al profesor y cerrar la memoria y el vídeo (Cristina).
 
 ---

@@ -17,19 +17,35 @@ public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
     private final int santa;
     private final int rudolph;
     private final int buscador;
+    private final boolean buscadorTieneEnergia;
 
     /** Descubre los participantes del reto; no crea ningún run. */
     public LaboratorioDba(ClienteRescate cliente, long retoId)
             throws IOException, InterruptedException {
         this.cliente = cliente;
-        var roles = cliente.getRoles(retoId);
-        santa = roles.get("SANTA");
-        rudolph = roles.get("RUDOLPH");
-        buscador = roles.get("PRINCIPAL");
+        var participantes = cliente.getParticipantes(retoId);
+        santa = exigirRol(participantes, "SANTA", retoId).agentTypeId();
+        rudolph = exigirRol(participantes, "RUDOLPH", retoId).agentTypeId();
+        var principal = exigirRol(participantes, "PRINCIPAL", retoId);
+        buscador = principal.agentTypeId();
+        buscadorTieneEnergia =
+                principal.sensorCodes().isEmpty()
+                        || principal.sensorCodes().contains("grid.energy");
+    }
+
+    private static ClienteRescate.Participante exigirRol(
+            java.util.Map<String, ClienteRescate.Participante> participantes,
+            String rol,
+            long retoId) {
+        var participante = participantes.get(rol);
+        if (participante == null) {
+            throw new IllegalStateException("Falta el rol " + rol + " en el reto " + retoId);
+        }
+        return participante;
     }
 
     public EntornoBuscador entornoBuscador() {
-        return new EntornoBuscadorDba(cliente, buscador);
+        return new EntornoBuscadorDba(cliente, buscador, buscadorTieneEnergia);
     }
 
     @Override
@@ -79,8 +95,15 @@ public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
             throw new FalloMision(String.valueOf(motivo));
         }
         LecturaSensor lectura = cliente.leer(runId, rudolph, "grid.rescue.objective");
+        if (!lectura.control().isActivo()) {
+            throw new FalloMision(lectura.control().motivo().orElse("RUN_NOT_ACTIVE"));
+        }
+        String kind = lectura.getString("kind");
+        if ("NONE".equals(kind)) {
+            throw new FalloMision("Sin objetivo activo");
+        }
         return new Objetivo(
-                Objetivo.Tipo.valueOf(lectura.getString("kind")),
+                Objetivo.Tipo.valueOf(kind),
                 lectura.getInt("id"),
                 new Posicion(lectura.getInt("x"), lectura.getInt("y")));
     }

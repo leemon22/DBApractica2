@@ -18,54 +18,116 @@ final class EntornoBuscadorDba extends EntornoBuscador {
 
     private final ClienteRescate cliente;
     private final int tipo;
+    private final boolean tieneEnergia;
+
+    private Posicion posicionActual;
+    private String modoEnergia = "UNLIMITED";
+    private int energiaRestante = Integer.MAX_VALUE;
+    private boolean sincronizado;
+    private boolean posicionOficialConfirmada;
 
     EntornoBuscadorDba(ClienteRescate cliente, int tipo) {
+        this(cliente, tipo, true);
+    }
+
+    EntornoBuscadorDba(ClienteRescate cliente, int tipo, boolean tieneEnergia) {
         super(cliente, new VistaResumen());
         this.cliente = cliente;
         this.tipo = tipo;
+        this.tieneEnergia = tieneEnergia;
     }
 
     @Override
     public void unirse(String runId) throws IOException, InterruptedException {
         this.runId = runId;
+        this.sincronizado = false;
+        this.posicionOficialConfirmada = false;
+        this.posicionActual = null;
         estadoActual = cliente.consultarEstado(runId);
         visualizador.mostrarInicio(runId, estadoActual);
     }
 
     @Override
     public SensoresGrid leerSensores() throws IOException, InterruptedException {
-        LecturaSensor pos = leer("grid.position");
-        LecturaSensor muros = leer("grid.bumpers");
-        LecturaSensor energia = leer("grid.energy");
-
-        Set<Direccion> bloqueadas = EnumSet.noneOf(Direccion.class);
-        for (Direccion d : Direccion.values()) {
-            if (muros.getBoolean(MOVIMIENTOS[d.ordinal()])) bloqueadas.add(d);
+        Set<Direccion> bloqueadas;
+        if (!sincronizado) {
+            posicionActual = leerPosicion();
+            bloqueadas = leerBumpers();
+            actualizarEnergia();
+            sincronizado = true;
+            posicionOficialConfirmada = true;
+        } else if (posicionActual.equals(objetivo)) {
+            if (!posicionOficialConfirmada) {
+                posicionActual = leerPosicion();
+                posicionOficialConfirmada = true;
+            }
+            if (posicionActual.equals(objetivo)) {
+                bloqueadas = EnumSet.noneOf(Direccion.class);
+            } else {
+                bloqueadas = leerBumpers();
+                actualizarEnergia();
+            }
+        } else {
+            bloqueadas = leerBumpers();
         }
-        String modo = energia.getString("mode");
-        // Sin límite de energía, la API no envía remaining.
-        int restante = modo.equals("FINITE") ? energia.getInt("remaining") : Integer.MAX_VALUE;
+
         SensoresGrid sensores =
                 new SensoresGrid(
-                        new Posicion(pos.getInt("x"), pos.getInt("y")),
-                        objetivo,
-                        bloqueadas,
-                        modo,
-                        restante);
+                        posicionActual, objetivo, bloqueadas, modoEnergia, energiaRestante);
         visualizador.mostrarPercepcion(sensores);
         return sensores;
     }
 
     @Override
     public void ejecutarAccion(Direccion accion) throws IOException, InterruptedException {
-        RespuestaAccion respuesta =
-                cliente.actuar(runId, tipo, "grid.move." + MOVIMIENTOS[accion.ordinal()], null);
+        RespuestaAccion respuesta;
+        try {
+            respuesta =
+                    cliente.actuar(
+                            runId, tipo, "grid.move." + MOVIMIENTOS[accion.ordinal()], null);
+        } catch (IOException | InterruptedException | RuntimeException e) {
+            sincronizado = false;
+            throw e;
+        }
         estadoActual = respuesta.control();
         visualizador.mostrarAccion(accion, respuesta.actionStatus(), estadoActual);
         if (!respuesta.isAplicada()) {
+            sincronizado = false;
             throw new IllegalStateException(
                     "Movimiento rechazado: " + respuesta.motivo().orElse("sin motivo"));
         }
+        posicionActual = posicionActual.mover(accion);
+        posicionOficialConfirmada = false;
+        if ("FINITE".equals(modoEnergia)) {
+            energiaRestante = Math.max(0, energiaRestante - 1);
+        }
+    }
+
+    private Posicion leerPosicion() throws IOException, InterruptedException {
+        LecturaSensor pos = leer("grid.position");
+        return new Posicion(pos.getInt("x"), pos.getInt("y"));
+    }
+
+    private Set<Direccion> leerBumpers() throws IOException, InterruptedException {
+        LecturaSensor muros = leer("grid.bumpers");
+        Set<Direccion> bloqueadas = EnumSet.noneOf(Direccion.class);
+        for (Direccion d : Direccion.values()) {
+            if (muros.getBoolean(MOVIMIENTOS[d.ordinal()])) bloqueadas.add(d);
+        }
+        return bloqueadas;
+    }
+
+    private void actualizarEnergia() throws IOException, InterruptedException {
+        if (!tieneEnergia) {
+            modoEnergia = "UNLIMITED";
+            energiaRestante = Integer.MAX_VALUE;
+            return;
+        }
+        LecturaSensor energia = leer("grid.energy");
+        modoEnergia = energia.getString("mode");
+        // Sin límite de energía, la API no envía remaining.
+        energiaRestante =
+                modoEnergia.equals("FINITE") ? energia.getInt("remaining") : Integer.MAX_VALUE;
     }
 
     /** Si el run ha terminado, se deja de leer. */

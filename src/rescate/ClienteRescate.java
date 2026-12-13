@@ -11,7 +11,10 @@ import com.google.gson.JsonObject;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -24,26 +27,71 @@ public class ClienteRescate extends ClienteHttpDba {
     private static final long LIMITE_MS = 240_000; // El run caduca a los 5 minutos sin acciones.
     private static final int CONSULTAS_ANTES_DE_REPETIR = 3;
 
+    /** Capacidades y tipo de participante de un rol en DBA Lab. */
+    public record Participante(
+            int agentTypeId, Set<String> sensorCodes, Set<String> actionCodes) {}
+
+    private final long pausaMs;
+
     /** Última acción confirmada de cada participante: ruta de acciones -> actionId. */
     private final Map<String, Long> confirmadas = new ConcurrentHashMap<>();
 
     public ClienteRescate(Configuracion config) {
         super(config);
+        this.pausaMs = PAUSA_MS;
     }
 
     public ClienteRescate(String baseUrl, String token) {
+        this(baseUrl, token, PAUSA_MS);
+    }
+
+    ClienteRescate(String baseUrl, String token, long pausaMs) {
         super(baseUrl, token);
+        this.pausaMs = Math.max(0, pausaMs);
+    }
+
+    /** GET /challenges/{id}: participantes del reto de rescate indexados por roleCode. */
+    public Map<String, Participante> getParticipantes(long retoId)
+            throws IOException, InterruptedException {
+        JsonObject detalle = enviarGet("/challenges/" + retoId);
+        String missionType = leerTexto(detalle, "missionType");
+        if (missionType != null && !"RESCUE".equals(missionType)) {
+            throw new IllegalStateException(
+                    "El reto " + retoId + " no es de rescate: " + missionType);
+        }
+        Map<String, Participante> participantes = new HashMap<>();
+        if (detalle.has("agents") && detalle.get("agents").isJsonArray()) {
+            for (JsonElement agente : detalle.getAsJsonArray("agents")) {
+                JsonObject datos = agente.getAsJsonObject();
+                String roleCode = datos.get("roleCode").getAsString();
+                int agentTypeId = datos.get("agentTypeId").getAsInt();
+                participantes.put(
+                        roleCode,
+                        new Participante(
+                                agentTypeId,
+                                leerConjunto(datos, "sensorCodes"),
+                                leerConjunto(datos, "actionCodes")));
+            }
+        }
+        return Map.copyOf(participantes);
     }
 
     /** GET /challenges/{id}: agentTypeId de cada rol (SANTA, PRINCIPAL y RUDOLPH). */
     public Map<String, Integer> getRoles(long retoId) throws IOException, InterruptedException {
         Map<String, Integer> roles = new HashMap<>();
-        for (JsonElement agente : enviarGet("/challenges/" + retoId).getAsJsonArray("agents")) {
-            JsonObject datos = agente.getAsJsonObject();
-            roles.put(
-                    datos.get("roleCode").getAsString(), datos.get("agentTypeId").getAsInt());
+        for (var entrada : getParticipantes(retoId).entrySet()) {
+            roles.put(entrada.getKey(), entrada.getValue().agentTypeId());
         }
         return roles;
+    }
+
+    private static Set<String> leerConjunto(JsonObject objeto, String campo) {
+        if (!objeto.has(campo) || !objeto.get(campo).isJsonArray()) return Set.of();
+        Set<String> codigos = new HashSet<>();
+        for (JsonElement elem : objeto.getAsJsonArray(campo)) {
+            codigos.add(elem.getAsString());
+        }
+        return Set.copyOf(codigos);
     }
 
     /** El request es opcional: solo lo llevan las acciones de Rudolph. */
@@ -52,16 +100,20 @@ public class ClienteRescate extends ClienteHttpDba {
         JsonObject cuerpo = new JsonObject();
         cuerpo.addProperty("actionCode", accion);
         if (request != null) cuerpo.add("request", request);
-        String ruta = ruta(runId, tipo) + "/actions";
+        String rutaBase = ruta(runId, tipo);
+        String rutaAcciones = rutaBase + "/actions";
+        long limite = System.currentTimeMillis() + LIMITE_MS;
         JsonObject r;
         try {
-            r = enviarPost(ruta, cuerpo.toString());
-            if (enCurso(r)) r = recuperar(ruta, cuerpo.toString());
+            r = enviarPost(rutaAcciones, cuerpo.toString());
+            if (enCurso(r)) {
+                r = esperarResultado(rutaAcciones, r.get("actionId").getAsLong(), limite);
+            }
         } catch (IOException | ErrorHttp e) {
             if (!esPasajero(e)) throw e;
-            r = recuperar(ruta, cuerpo.toString());
+            r = recuperar(rutaAcciones, cuerpo, limite);
         }
-        confirmadas.put(ruta, r.get("actionId").getAsLong());
+        confirmadas.put(rutaAcciones, r.get("actionId").getAsLong());
         return new RespuestaAccion(
                 leerTexto(r, "actionStatus"),
                 leerTexto(r, "reasonCode"),
@@ -85,27 +137,30 @@ public class ClienteRescate extends ClienteHttpDba {
             } catch (IOException | ErrorHttp e) {
                 if (!esPasajero(e) || System.currentTimeMillis() > limite) throw e;
                 System.err.println("Corte en una lectura, se repite: " + e.getMessage());
-                Thread.sleep(PAUSA_MS);
+                if (pausaMs > 0) Thread.sleep(pausaMs);
             }
         }
     }
 
     /** Averigua qué pasó con una acción sin respuesta, para no aplicarla dos veces. */
-    private JsonObject recuperar(String ruta, String cuerpo)
+    private JsonObject recuperar(String rutaAcciones, JsonObject cuerpo, long limite)
             throws IOException, InterruptedException {
-        System.err.println("Acción sin respuesta, se consulta su resultado: " + cuerpo);
-        long limite = System.currentTimeMillis() + LIMITE_MS;
+        String cuerpoJson = cuerpo.toString();
+        System.err.println("Acción sin respuesta, se consulta su resultado: " + cuerpoJson);
         int sinRegistro = 0;
         while (System.currentTimeMillis() < limite) {
-            Thread.sleep(PAUSA_MS);
+            if (pausaMs > 0) Thread.sleep(pausaMs);
             try {
-                JsonObject ultima = consultarUltima(ruta);
+                JsonObject ultima = consultarUltima(rutaAcciones, cuerpo);
                 if (ultima != null) {
                     if (!enCurso(ultima)) return ultima;
+                    return esperarResultado(
+                            rutaAcciones, ultima.get("actionId").getAsLong(), limite);
                 } else if (++sinRegistro >= CONSULTAS_ANTES_DE_REPETIR) {
                     sinRegistro = 0;
-                    JsonObject r = enviarPost(ruta, cuerpo);
+                    JsonObject r = enviarPost(rutaAcciones, cuerpoJson);
                     if (!enCurso(r)) return r;
+                    return esperarResultado(rutaAcciones, r.get("actionId").getAsLong(), limite);
                 }
             } catch (IOException | ErrorHttp e) {
                 if (!esPasajero(e)) throw e;
@@ -114,16 +169,45 @@ public class ClienteRescate extends ClienteHttpDba {
         throw new IOException("DBA Lab no responde");
     }
 
-    /** Última acción registrada si es posterior a la confirmada; null si no llegó al servidor. */
-    private JsonObject consultarUltima(String ruta) throws IOException, InterruptedException {
+    /** Consulta GET /actions/{actionId} hasta que la acción deje de estar STARTED. */
+    private JsonObject esperarResultado(String rutaAcciones, long actionId, long limite)
+            throws IOException, InterruptedException {
+        String rutaId = rutaAcciones + "/" + actionId;
+        while (System.currentTimeMillis() < limite) {
+            if (pausaMs > 0) Thread.sleep(pausaMs);
+            try {
+                JsonObject registro = enviarGet(rutaId);
+                if (!enCurso(registro)) return registro;
+            } catch (IOException | ErrorHttp e) {
+                if (!esPasajero(e)) throw e;
+            }
+        }
+        throw new IOException("DBA Lab no confirma el resultado de la acción " + actionId);
+    }
+
+    /** Última acción registrada si es posterior a la confirmada y coincide el input; si no, null. */
+    private JsonObject consultarUltima(String rutaAcciones, JsonObject cuerpo)
+            throws IOException, InterruptedException {
         try {
-            JsonObject ultima = enviarGet(ruta + "/last");
+            JsonObject ultima = enviarGet(rutaAcciones + "/last");
             long id = ultima.get("actionId").getAsLong();
-            return id > confirmadas.getOrDefault(ruta, 0L) ? ultima : null;
+            if (id <= confirmadas.getOrDefault(rutaAcciones, 0L)) return null;
+            if (ultima.has("input") && ultima.get("input").isJsonObject()) {
+                if (!coincideInput(ultima.getAsJsonObject("input"), cuerpo)) return null;
+            }
+            return ultima;
         } catch (ErrorHttp e) {
             if (e.estado() == 404) return null;
             throw e;
         }
+    }
+
+    private static boolean coincideInput(JsonObject input, JsonObject esperado) {
+        String accionInput = input.has("actionCode") ? input.get("actionCode").getAsString() : null;
+        String accionEsperada = esperado.get("actionCode").getAsString();
+        if (!Objects.equals(accionInput, accionEsperada)) return false;
+        if (!esperado.has("request")) return true;
+        return Objects.equals(input.get("request"), esperado.get("request"));
     }
 
     private static boolean enCurso(JsonObject accion) {
