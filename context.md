@@ -582,6 +582,8 @@ Los 7 puntos del M2 están asegurados. **El M3 no es viable con `PoliticaGridV2`
 
 - **Reducción de peticiones en `EntornoBuscadorDba`:** de 4 a 2 peticiones HTTP por paso intermedio (`grid.bumpers` + movimiento). La posición y la energía se mantienen en local tras cada movimiento `APPLIED`; `grid.position` se lee al inicio, tras cualquier rechazo o error, y para confirmar la llegada oficial al destino.
 - **Endurecimiento en `ClienteRescate` y `LaboratorioDba`:** consulta por `GET /actions/{actionId}` cuando una acción queda `STARTED`, verificación de `input` al recuperar con `GET /actions/last`, comprobación de `missionType == RESCUE`, roles obligatorios y soporte opcional de `grid.energy` según `sensorCodes` de `PRINCIPAL`.
+- **Arranque estándar JADE sin argumentos (`Pr1.pdf`):** `LanzadorRescate` arranca los 4 agentes con `createNewAgent(..., null)` y cada uno inicializa de forma autónoma su propio entorno/cliente en `setup()`.
+- **Comportamiento único en `AgenteBuscador`:** la navegación por pasos se integra en `Protocolo`, eliminando `BucleNavegacion` y evitando que un comportamiento añada otros comportamientos dinámicamente.
 - **Pruebas:** añadida `test/rescate/EntornoBuscadorDbaPrueba.java` y ampliada `test/rescate/RecuperacionPrueba.java`.
 
 ### 10.5 Pendiente

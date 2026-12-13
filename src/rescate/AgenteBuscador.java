@@ -2,7 +2,9 @@ package rescate;
 
 import base.BucleAgentico;
 
+import grid.Direccion;
 import grid.PoliticaGridV2;
+import grid.SensoresGrid;
 
 import jade.core.Agent;
 import jade.core.behaviours.SimpleBehaviour;
@@ -62,7 +64,7 @@ public class AgenteBuscador extends Agent {
         private String runId;
         private String conversacionDestinos;
         private Objetivo objetivo;
-        private BucleNavegacion navegacion;
+        private final PoliticaGridV2 politica = new PoliticaGridV2();
 
         @Override
         public void action() {
@@ -72,7 +74,7 @@ public class AgenteBuscador extends Agent {
                     case ESPERAR_DECISION -> esperarDecision();
                     case PEDIR_DESTINO -> pedirDestino();
                     case ESPERAR_DESTINO -> esperarDestino();
-                    case NAVEGAR -> block(); // Lo despierta el final de la navegación.
+                    case NAVEGAR -> navegarPaso();
                     case AVISAR_LLEGADA -> avisarLlegada();
                     case ESPERAR_DESPEDIDA -> esperarDespedida();
                     case FIN -> {}
@@ -150,21 +152,25 @@ public class AgenteBuscador extends Agent {
                 throw new ErrorProtocolo("Rudolph: " + ultimoDeRudolph.getContent());
             objetivo = Objetivo.deContenido(ultimoDeRudolph.getContent());
             entorno.fijarObjetivo(objetivo.posicion());
-            navegacion =
-                    new BucleNavegacion(
-                            myAgent, entorno, new PoliticaGridV2(), this::finDelTramo);
-            navegacion.setDelayMs(delayMs);
-            addBehaviour(navegacion);
+            politica.reiniciar();
             estado = Estado.NAVEGAR;
         }
 
-        private void finDelTramo() {
-            estado = Estado.AVISAR_LLEGADA;
-            restart();
+        private void navegarPaso() throws Exception {
+            if (!entorno.isActivo()) throw new ErrorProtocolo("El run ya no está activo");
+            SensoresGrid sensores = entorno.leerSensores();
+            if (!entorno.isActivo()) throw new ErrorProtocolo("El run ya no está activo");
+            if (sensores.enObjetivo()) {
+                estado = Estado.AVISAR_LLEGADA;
+                return;
+            }
+            Direccion accion = politica.aplicar(sensores);
+            entorno.ejecutarAccion(accion);
+            if (!entorno.isActivo()) throw new ErrorProtocolo("El run ya no está activo");
+            if (delayMs > 0) Thread.sleep(delayMs);
         }
 
         private void avisarLlegada() throws ErrorProtocolo {
-            if (!navegacion.haLlegado()) throw new ErrorProtocolo(navegacion.fallo());
             if (objetivo.tipo() == Objetivo.Tipo.REINDEER) {
                 Conversacion.responder(
                         myAgent,
