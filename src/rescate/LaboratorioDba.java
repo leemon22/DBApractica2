@@ -1,5 +1,6 @@
 package rescate;
 
+import base.Configuracion;
 import base.EstadoControl;
 import base.LecturaSensor;
 import base.RespuestaAccion;
@@ -45,6 +46,22 @@ public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
 
     public EntornoBuscador entornoBuscador() {
         return new EntornoBuscadorDba(cliente, buscador, buscadorTieneEnergia);
+    }
+
+    /** Resuelve el reto desde la propiedad dba.challenge.id o DBA_CHALLENGE_ID. */
+    public static long resolverReto(Configuracion config) {
+        String prop = System.getProperty("dba.challenge.id");
+        if (prop != null && !prop.isBlank()) {
+            return Long.parseLong(prop.trim());
+        }
+        return config.getChallengeId()
+                .orElseThrow(() -> new IllegalStateException("Falta el mapa (DBA_CHALLENGE_ID)"));
+    }
+
+    /** Crea una conexión independiente leyendo config.properties y el mapa configurado. */
+    public static LaboratorioDba desdeConfiguracion() throws IOException, InterruptedException {
+        Configuracion config = new Configuracion();
+        return new LaboratorioDba(new ClienteRescate(config), resolverReto(config));
     }
 
     @Override

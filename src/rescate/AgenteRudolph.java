@@ -15,7 +15,10 @@ public class AgenteRudolph extends Agent {
 
     private static final Pattern LLEGADA = Pattern.compile("arrived id=(\\d+)");
 
-    private final LaboratorioRudolph lab;
+    private LaboratorioRudolph lab;
+
+    /** Constructor sin argumentos para instanciación estándar de JADE. */
+    public AgenteRudolph() {}
 
     public AgenteRudolph(LaboratorioRudolph lab) {
         this.lab = lab;
@@ -23,6 +26,15 @@ public class AgenteRudolph extends Agent {
 
     @Override
     protected void setup() {
+        if (lab == null) {
+            try {
+                lab = LaboratorioDba.desdeConfiguracion();
+            } catch (Exception e) {
+                System.err.println("Rudolph no pudo iniciar el entorno: " + e.getMessage());
+                doDelete();
+                return;
+            }
+        }
         addBehaviour(new Guia());
     }
 

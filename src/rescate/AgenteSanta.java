@@ -1,5 +1,6 @@
 package rescate;
 
+import base.Configuracion;
 import base.EstadoControl;
 
 import jade.core.Agent;
@@ -21,10 +22,13 @@ public class AgenteSanta extends Agent {
     /** Candidaturas que se prueban si el sorteo rechaza al buscador. */
     static final int MAX_INTENTOS = 20;
 
-    private final LaboratorioSanta lab;
-    private final long retoId;
+    private LaboratorioSanta lab;
+    private long retoId;
     private String runId;
     private boolean runAbierto;
+
+    /** Constructor sin argumentos para instanciación estándar de JADE. */
+    public AgenteSanta() {}
 
     /** El reto es el mapa: 20 (100x100), 21 (1.000x1.000) o 22 (10.000x10.000). */
     public AgenteSanta(LaboratorioSanta lab, long retoId) {
@@ -34,6 +38,17 @@ public class AgenteSanta extends Agent {
 
     @Override
     protected void setup() {
+        if (lab == null) {
+            try {
+                Configuracion config = new Configuracion();
+                retoId = LaboratorioDba.resolverReto(config);
+                lab = new LaboratorioDba(new ClienteRescate(config), retoId);
+            } catch (Exception e) {
+                System.err.println("Santa no pudo iniciar el entorno: " + e.getMessage());
+                doDelete();
+                return;
+            }
+        }
         addBehaviour(new Mision());
     }
 

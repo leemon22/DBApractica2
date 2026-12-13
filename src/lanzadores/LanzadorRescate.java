@@ -1,8 +1,5 @@
 package lanzadores;
 
-import base.BucleAgentico;
-import base.Configuracion;
-
 import jade.core.Agent;
 import jade.core.Profile;
 import jade.core.ProfileImpl;
@@ -15,9 +12,7 @@ import rescate.AgenteBuscador;
 import rescate.AgenteElfo;
 import rescate.AgenteRudolph;
 import rescate.AgenteSanta;
-import rescate.ClienteRescate;
 import rescate.Conversacion;
-import rescate.LaboratorioDba;
 
 /** Arranca los cuatro agentes del rescate. Uso: LanzadorRescate [20|21|22]. */
 public class LanzadorRescate {
@@ -28,18 +23,11 @@ public class LanzadorRescate {
     public static void main(String[] args) {
         int salida = 0;
         try {
-            Configuracion config = new Configuracion();
-            long retoId =
-                    args.length > 0
-                            ? Long.parseLong(args[0])
-                            : config.getChallengeId()
-                                    .orElseThrow(() -> new IllegalStateException("Falta el mapa"));
-            LaboratorioDba lab = new LaboratorioDba(new ClienteRescate(config), retoId);
-            ejecutar(
-                    new AgenteSanta(lab, retoId),
-                    new AgenteBuscador(
-                            lab.entornoBuscador(), BucleAgentico.DELAY_PREDETERMINADO_MS),
-                    new AgenteRudolph(lab));
+            if (args.length > 0) {
+                long retoId = Long.parseLong(args[0].trim());
+                System.setProperty("dba.challenge.id", String.valueOf(retoId));
+            }
+            ejecutar();
         } catch (Exception e) {
             System.err.println("Error en el rescate: " + e.getMessage());
             salida = 1;
@@ -47,9 +35,39 @@ public class LanzadorRescate {
         System.exit(salida);
     }
 
-    /** Arranca la misión y bloquea hasta que terminan Santa y el buscador. */
+    /** Arranca los cuatro agentes con createNewAgent (sin argumentos) y espera su finalización. */
+    public static void ejecutar() throws Exception {
+        ejecutarEnContenedor(
+                contenedor -> {
+                    // Santa va la última: su CFP tiene que encontrar ya a los demás.
+                    arrancarNuevo(contenedor, Conversacion.ELFO, AgenteElfo.class);
+                    arrancarNuevo(contenedor, Conversacion.RUDOLPH, AgenteRudolph.class);
+                    AgentController buscador =
+                            arrancarNuevo(contenedor, Conversacion.BUSCADOR, AgenteBuscador.class);
+                    AgentController santa =
+                            arrancarNuevo(contenedor, Conversacion.SANTA, AgenteSanta.class);
+                    esperarFin(buscador);
+                    esperarFin(santa);
+                });
+    }
+
+    /** Arranca la misión con instancias preconstruidas (pensado para pruebas simuladas). */
     public static void ejecutar(AgenteSanta santa, AgenteBuscador buscador, AgenteRudolph rudolph)
             throws Exception {
+        ejecutarEnContenedor(
+                contenedor -> {
+                    // Santa va la última: su CFP tiene que encontrar ya a los demás.
+                    arrancar(contenedor, Conversacion.ELFO, new AgenteElfo());
+                    arrancar(contenedor, Conversacion.RUDOLPH, rudolph);
+                    AgentController finBuscador =
+                            arrancar(contenedor, Conversacion.BUSCADOR, buscador);
+                    AgentController finSanta = arrancar(contenedor, Conversacion.SANTA, santa);
+                    esperarFin(finBuscador);
+                    esperarFin(finSanta);
+                });
+    }
+
+    private static void ejecutarEnContenedor(ArranqueContenedor arranque) throws Exception {
         Profile perfil = new ProfileImpl();
         perfil.setParameter(Profile.GUI, "false");
         perfil.setParameter(Profile.MAIN_PORT, System.getProperty("dba.jade.port", "1099"));
@@ -57,24 +75,29 @@ public class LanzadorRescate {
         if (contenedor == null)
             throw new IllegalStateException("No se pudo iniciar JADE; comprueba el puerto");
         try {
-            // Santa va la última: su CFP tiene que encontrar ya a los demás.
-            arrancar(contenedor, Conversacion.ELFO, new AgenteElfo());
-            arrancar(contenedor, Conversacion.RUDOLPH, rudolph);
-            AgentController finBuscador = arrancar(contenedor, Conversacion.BUSCADOR, buscador);
-            AgentController finSanta = arrancar(contenedor, Conversacion.SANTA, santa);
-            esperarFin(finBuscador);
-            esperarFin(finSanta);
+            arranque.iniciar(contenedor);
         } finally {
             contenedor.kill();
         }
     }
 
-    /** Los agentes llegan ya construidos: no hacen falta argumentos de JADE. */
+    private static AgentController arrancarNuevo(
+            AgentContainer contenedor, String nombre, Class<? extends Agent> clase)
+            throws StaleProxyException {
+        AgentController agente = contenedor.createNewAgent(nombre, clase.getCanonicalName(), null);
+        agente.start();
+        return agente;
+    }
+
     private static AgentController arrancar(AgentContainer contenedor, String nombre, Agent nuevo)
             throws StaleProxyException {
         AgentController agente = contenedor.acceptNewAgent(nombre, nuevo);
         agente.start();
         return agente;
+    }
+
+    private interface ArranqueContenedor {
+        void iniciar(AgentContainer contenedor) throws Exception;
     }
 
     /** getState() lanza StaleProxyException cuando el agente ya no existe. */

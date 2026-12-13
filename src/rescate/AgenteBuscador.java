@@ -1,5 +1,7 @@
 package rescate;
 
+import base.BucleAgentico;
+
 import grid.PoliticaGridV2;
 
 import jade.core.Agent;
@@ -13,9 +15,14 @@ import jade.lang.acl.ACLMessage;
  */
 public class AgenteBuscador extends Agent {
 
-    private final EntornoBuscador entorno;
+    private EntornoBuscador entorno;
     private final long delayMs;
     private final Traductor traductor = new Traductor(this);
+
+    /** Constructor sin argumentos para instanciación estándar de JADE. */
+    public AgenteBuscador() {
+        this(null, BucleAgentico.DELAY_PREDETERMINADO_MS);
+    }
 
     public AgenteBuscador(EntornoBuscador entorno, long delayMs) {
         this.entorno = entorno;
@@ -24,6 +31,15 @@ public class AgenteBuscador extends Agent {
 
     @Override
     protected void setup() {
+        if (entorno == null) {
+            try {
+                entorno = LaboratorioDba.desdeConfiguracion().entornoBuscador();
+            } catch (Exception e) {
+                System.err.println("Buscador no pudo iniciar el entorno: " + e.getMessage());
+                doDelete();
+                return;
+            }
+        }
         addBehaviour(new Protocolo());
     }
 
