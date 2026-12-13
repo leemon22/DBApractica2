@@ -2,7 +2,7 @@
 # DBA · Práctica 2 — Contexto compartido y guía de continuidad
 
 **Asignatura:** Diseño Basado en Agentes (UGR) · Curso 2026/2027  
-**Última actualización del contexto:** 11/12/2026 (la sección 10 recoge la Práctica 3)
+**Última actualización del contexto:** 13/12/2026 (la sección 10 recoge la Práctica 3)
 **Uso previsto:** incorporar este documento al repositorio y proporcionarlo como contexto a los asistentes de IA de los cuatro integrantes. **No sustituye los guiones oficiales ni el código fuente.**
 
 > **Regla de trabajo para cualquier asistente:** distinguir entre **requisito del profesor**, **decisión del grupo**, **hecho verificado** y **pendiente de verificar**. Nunca tratar una compilación como prueba de funcionamiento, ni una ejecución correcta como validación definitiva del diseño. Revisar primero la versión más reciente de la rama correspondiente y los documentos docentes antes de proponer cambios.
@@ -580,11 +580,11 @@ Los 7 puntos del M2 están asegurados. **El M3 no es viable con `PoliticaGridV2`
 
 ### 10.4 Cambios en la rama `pedro/p3-dba-optimizacion` (13/12/2026)
 
-- **Reducción de peticiones en `EntornoBuscadorDba`:** de 4 a 2 peticiones HTTP por paso intermedio (`grid.bumpers` + movimiento). La posición y la energía se mantienen en local tras cada movimiento `APPLIED`; `grid.position` se lee al inicio, tras cualquier rechazo o error, y para confirmar la llegada oficial al destino.
-- **Endurecimiento en `ClienteRescate` y `LaboratorioDba`:** consulta por `GET /actions/{actionId}` cuando una acción queda `STARTED`, verificación de `input` al recuperar con `GET /actions/last`, comprobación de `missionType == RESCUE`, roles obligatorios y soporte opcional de `grid.energy` según `sensorCodes` de `PRINCIPAL`.
-- **Arranque estándar JADE sin argumentos (`Pr1.pdf`):** `LanzadorRescate` arranca los 4 agentes con `createNewAgent(..., null)` y cada uno inicializa de forma autónoma su propio entorno/cliente en `setup()`.
+- **Reducción de peticiones en `EntornoBuscadorDba`:** de 4 a 2 peticiones HTTP por paso intermedio (`grid.bumpers` + movimiento). La posición y la energía se mantienen en local tras cada movimiento `APPLIED`; `grid.position` se lee al inicio, tras cualquier rechazo o error, y para confirmar la llegada oficial al destino (con re-sincronización de `bumpers` y `energy` si hubiera desfase).
+- **Endurecimiento en `ClienteRescate` y `LaboratorioDba`:** consulta por `GET /actions/{actionId}` cuando una acción queda `STARTED`, verificación de `input` al recuperar con `GET /actions/last` (tolerando campos `null` opcionales en `request`), comprobación de `environmentType == GRID_2D` y `missionType == RESCUE`, roles obligatorios, guardia ante `kind=NONE` en Rudolph y soporte opcional de `grid.energy` según `sensorCodes` de `PRINCIPAL`.
+- **Arranque estándar JADE sin argumentos (`Pr1.pdf`):** `LanzadorRescate` arranca los 4 agentes con `createNewAgent(..., null)` y cada uno inicializa de forma autónoma su propio entorno/cliente en `setup()` (sin compartir objetos en memoria).
 - **Comportamiento único en `AgenteBuscador`:** la navegación por pasos se integra en `Protocolo`, eliminando `BucleNavegacion` y evitando que un comportamiento añada otros comportamientos dinámicamente.
-- **Pruebas:** añadida `test/rescate/EntornoBuscadorDbaPrueba.java` y ampliada `test/rescate/RecuperacionPrueba.java`.
+- **Documentación y pruebas:** añadidos comentarios estilo P2 en los 9 archivos modificados/creados; añadida `test/rescate/EntornoBuscadorDbaPrueba.java` y ampliada `test/rescate/RecuperacionPrueba.java`. **Verificado en local:** las 10 pruebas de `pruebas-locales` superadas con JDK 27. Pendiente: una ejecución real de humo en DBA Lab (p. ej. reto 20) y revisión/PR con Martín.
 
 ### 10.5 Pendiente
 
