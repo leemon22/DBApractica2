@@ -17,20 +17,23 @@ import jade.lang.acl.ACLMessage;
  */
 public class AgenteBuscador extends Agent {
 
+    // Entorno del buscador (se crea en setup si arranca con JADE) y pausa entre pasos
     private EntornoBuscador entorno;
     private final long delayMs;
     private final Traductor traductor = new Traductor(this);
 
-    /** Constructor sin argumentos para instanciación estándar de JADE. */
+    /** Constructor sin argumentos para instanciación estándar de JADE con pausa por defecto. */
     public AgenteBuscador() {
         this(null, BucleAgentico.DELAY_PREDETERMINADO_MS);
     }
 
+    /** Constructor con inyección de entorno y pausa configurable para pruebas locales. */
     public AgenteBuscador(EntornoBuscador entorno, long delayMs) {
         this.entorno = entorno;
         this.delayMs = delayMs;
     }
 
+    /** Inicializa el entorno del buscador si falta y registra su único comportamiento. */
     @Override
     protected void setup() {
         if (entorno == null) {
@@ -64,6 +67,7 @@ public class AgenteBuscador extends Agent {
         private String runId;
         private String conversacionDestinos;
         private Objetivo objetivo;
+        // Política de navegación reutilizada entre los distintos destinos de la misión
         private final PoliticaGridV2 politica = new PoliticaGridV2();
 
         @Override
@@ -156,6 +160,10 @@ public class AgenteBuscador extends Agent {
             estado = Estado.NAVEGAR;
         }
 
+        /**
+         * Ejecuta un único ciclo percepción-decisión-acción hacia el destino actual. Cuando los
+         * sensores confirman la llegada oficial, pasa a avisar a Rudolph o a Santa.
+         */
         private void navegarPaso() throws Exception {
             if (!entorno.isActivo()) throw new ErrorProtocolo("El run ya no está activo");
             SensoresGrid sensores = entorno.leerSensores();

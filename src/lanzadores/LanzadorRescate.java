@@ -14,12 +14,16 @@ import rescate.AgenteRudolph;
 import rescate.AgenteSanta;
 import rescate.Conversacion;
 
-/** Arranca los cuatro agentes del rescate. Uso: LanzadorRescate [20|21|22]. */
+/**
+ * Punto de entrada de la misión de rescate (Práctica 3). Arranca el contenedor principal de JADE
+ * y lanza los cuatro agentes sin pasar argumentos ni instancias externas. Uso: LanzadorRescate
+ * [20|21|22].
+ */
 public class LanzadorRescate {
 
     private LanzadorRescate() {}
 
-    /** El mapa se indica como argumento o en DBA_CHALLENGE_ID. */
+    /** Fija opcionalmente dba.challenge.id desde la línea de órdenes y lanza la misión. */
     public static void main(String[] args) {
         int salida = 0;
         try {
@@ -67,6 +71,7 @@ public class LanzadorRescate {
                 });
     }
 
+    /** Crea el contenedor JADE, ejecuta la secuencia de arranque y lo cierra al terminar. */
     private static void ejecutarEnContenedor(ArranqueContenedor arranque) throws Exception {
         Profile perfil = new ProfileImpl();
         perfil.setParameter(Profile.GUI, "false");
@@ -81,6 +86,7 @@ public class LanzadorRescate {
         }
     }
 
+    /** Crea e inicia un agente por clase sin argumentos, siguiendo el estándar de JADE. */
     private static AgentController arrancarNuevo(
             AgentContainer contenedor, String nombre, Class<? extends Agent> clase)
             throws StaleProxyException {
@@ -89,6 +95,7 @@ public class LanzadorRescate {
         return agente;
     }
 
+    /** Registra e inicia una instancia ya construida (uso exclusivo de pruebas locales). */
     private static AgentController arrancar(AgentContainer contenedor, String nombre, Agent nuevo)
             throws StaleProxyException {
         AgentController agente = contenedor.acceptNewAgent(nombre, nuevo);

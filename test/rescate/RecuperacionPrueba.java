@@ -7,10 +7,15 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
 
-/** Cortes de red simulados: cada acción debe aplicarse exactamente una vez. */
+/**
+ * Pruebas de recuperación ante cortes de red y respuestas inciertas en ClienteRescate. Verifica
+ * mediante un servidor HTTP local que las acciones no se duplican al perderse la respuesta, al
+ * devolver 503 o STARTED, ni al haber diferencias de campos null en input.request.
+ */
 public final class RecuperacionPrueba {
     private static final String CONTROL = "\"control\":{\"runId\":7,\"runStatus\":\"ACTIVE\"}";
 
+    // Contadores y estado simulado compartidos con el hilo del servidor HTTP
     private static volatile int aplicadas;
     private static volatile int peticiones;
     private static volatile int lecturas;
@@ -18,6 +23,7 @@ public final class RecuperacionPrueba {
     private static volatile String ultimoStatus = "APPLIED";
     private static volatile String ultimoInputJson = "{\"actionCode\":\"grid.move.east\"}";
 
+    /** Lanza el servidor HTTP simulado y verifica todos los escenarios de recuperación. */
     public static void main(String[] args) throws Exception {
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var hilos = Executors.newCachedThreadPool();
@@ -117,6 +123,7 @@ public final class RecuperacionPrueba {
         System.out.println("RECUPERACION_OK");
     }
 
+    /** Construye el JSON de respuesta simulada para /actions, /actions/last y /actions/{id}. */
     private static String accion(String status, String inputJson) {
         return "{\"actionId\":"
                 + aplicadas

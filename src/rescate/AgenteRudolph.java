@@ -15,15 +15,18 @@ public class AgenteRudolph extends Agent {
 
     private static final Pattern LLEGADA = Pattern.compile("arrived id=(\\d+)");
 
+    // Adaptador de DBA Lab para el rol RUDOLPH (se crea en setup si arranca con JADE)
     private LaboratorioRudolph lab;
 
     /** Constructor sin argumentos para instanciación estándar de JADE. */
     public AgenteRudolph() {}
 
+    /** Constructor con inyección de laboratorio para pruebas locales. */
     public AgenteRudolph(LaboratorioRudolph lab) {
         this.lab = lab;
     }
 
+    /** Inicializa el entorno de Rudolph si falta y registra su único comportamiento. */
     @Override
     protected void setup() {
         if (lab == null) {

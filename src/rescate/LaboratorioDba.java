@@ -12,16 +12,22 @@ import grid.Posicion;
 import java.io.IOException;
 import java.util.Map;
 
-/** DBA Lab de verdad: operaciones de Santa y Rudolph, y el entorno del buscador. */
+/**
+ * Adaptador real de DBA Lab para la misión de rescate. Implementa las operaciones de Santa y
+ * Rudolph y construye el entorno del buscador a partir de los roles descubiertos en el reto.
+ */
 public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
 
+    // Cliente HTTP compartido para las rutas de rescate y recuperación
     private final ClienteRescate cliente;
+    // Identificadores de participante (agentTypeId) descubiertos en GET /challenges/{id}
     private final int santa;
     private final int rudolph;
     private final int buscador;
+    // Indica si el rol PRINCIPAL anuncia el sensor grid.energy en el reto
     private final boolean buscadorTieneEnergia;
 
-    /** Descubre los participantes del reto; no crea ningún run. */
+    /** Descubre y valida los tres roles del reto sin iniciar ningún run. */
     public LaboratorioDba(ClienteRescate cliente, long retoId)
             throws IOException, InterruptedException {
         this.cliente = cliente;
@@ -33,6 +39,7 @@ public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
         buscadorTieneEnergia = principal.sensorCodes().contains("grid.energy");
     }
 
+    /** Extrae un rol obligatorio del detalle del reto o falla con un diagnóstico claro. */
     private static ClienteRescate.Participante exigirRol(
             Map<String, ClienteRescate.Participante> participantes,
             String rol,
@@ -44,6 +51,7 @@ public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
         return participante;
     }
 
+    /** Crea el entorno de navegación específico para el buscador (rol PRINCIPAL). */
     public EntornoBuscador entornoBuscador() {
         return new EntornoBuscadorDba(cliente, buscador, buscadorTieneEnergia);
     }
@@ -64,26 +72,31 @@ public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
         return new LaboratorioDba(new ClienteRescate(config), resolverReto(config));
     }
 
+    /** Solicita un nuevo run en DBA Lab para el reto indicado (rol SANTA). */
     @Override
     public EstadoControl crearRun(long retoId) throws IOException, InterruptedException {
         return cliente.iniciarRun(retoId);
     }
 
+    /** Ejecuta la validación del candidato voluntario una única vez por run (rol SANTA). */
     @Override
     public EstadoControl validar(String runId) throws IOException, InterruptedException {
         return cliente.actuar(runId, santa, "grid.rescue.validate", null).control();
     }
 
+    /** Solicita la comprobación final de la entrega en la cabaña (rol SANTA). */
     @Override
     public EstadoControl entregar(String runId) throws IOException, InterruptedException {
         return cliente.actuar(runId, santa, "grid.rescue.deliver", null).control();
     }
 
+    /** Abandona el run si continúa activo para no dejar partidas abiertas en el laboratorio. */
     @Override
     public void cerrarRun(String runId) throws IOException, InterruptedException {
         if (cliente.consultarEstado(runId).isActivo()) cliente.cerrarRun(runId);
     }
 
+    /** Activa el primer reno de la misión y devuelve sus coordenadas (rol RUDOLPH). */
     @Override
     public Objetivo primerObjetivo(String runId)
             throws IOException, InterruptedException, FalloMision {
@@ -92,6 +105,7 @@ public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
         return avanzar(runId, request);
     }
 
+    /** Confirma la recogida del reno actual y habilita el siguiente destino o la cabaña. */
     @Override
     public Objetivo confirmarRecogida(String runId, int idReno)
             throws IOException, InterruptedException, FalloMision {
@@ -101,6 +115,7 @@ public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
         return avanzar(runId, request);
     }
 
+    /** Ejecuta next-objective como Rudolph y consulta el objetivo activo resultante. */
     private Objetivo avanzar(String runId, JsonObject request)
             throws IOException, InterruptedException, FalloMision {
         RespuestaAccion respuesta =
@@ -110,6 +125,8 @@ public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
             String motivo = respuesta.control().motivo().orElse(respuesta.reasonCode());
             throw new FalloMision(String.valueOf(motivo));
         }
+
+        // Consultar el objetivo recién activado comprobando que el run siga activo
         LecturaSensor lectura = cliente.leer(runId, rudolph, "grid.rescue.objective");
         if (!lectura.control().isActivo()) {
             throw new FalloMision(lectura.control().motivo().orElse("RUN_NOT_ACTIVE"));

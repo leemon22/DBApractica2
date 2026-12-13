@@ -11,11 +11,16 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
 
-/** Pruebas unitarias de EntornoBuscadorDba: reducción de peticiones, energía opcional y fallos. */
+/**
+ * Pruebas unitarias de EntornoBuscadorDba y LaboratorioDba frente a un servidor HTTP local.
+ * Verifica la caché de posición/energía, la confirmación oficial al llegar, el desfase, el
+ * sensor de energía opcional y la validación de roles y objetivos.
+ */
 public final class EntornoBuscadorDbaPrueba {
 
     private static final String CONTROL_ACTIVO = "\"control\":{\"runId\":7,\"runStatus\":\"ACTIVE\"}";
 
+    /** Ejecuta la batería de pruebas de EntornoBuscadorDba y LaboratorioDba. */
     public static void main(String[] args) throws Exception {
         probarNavegacionConCache();
         probarSinSensorDeEnergia();
@@ -27,6 +32,7 @@ public final class EntornoBuscadorDbaPrueba {
         System.out.println("ENTORNO_BUSCADOR_DBA_OK");
     }
 
+    /** Comprueba la caché de posición/energía y la confirmación oficial al llegar al destino. */
     private static void probarNavegacionConCache() throws Exception {
         var estado = new EstadoSimulado(0, 0, 10);
         try (var srv = ServidorPrueba.iniciar(estado)) {
@@ -64,6 +70,7 @@ public final class EntornoBuscadorDbaPrueba {
         }
     }
 
+    /** Comprueba que sin sensor de energía no se consulta grid.energy y el modo es UNLIMITED. */
     private static void probarSinSensorDeEnergia() throws Exception {
         var estado = new EstadoSimulado(0, 0, 10);
         try (var srv = ServidorPrueba.iniciar(estado)) {
@@ -79,6 +86,7 @@ public final class EntornoBuscadorDbaPrueba {
         }
     }
 
+    /** Comprueba que si el run termina durante una lectura se detiene inmediatamente. */
     private static void probarCierreEnLectura() throws Exception {
         var estado = new EstadoSimulado(0, 0, 10);
         estado.terminarEnBumpers = true;
@@ -99,6 +107,7 @@ public final class EntornoBuscadorDbaPrueba {
         }
     }
 
+    /** Comprueba que un movimiento REJECTED invalida la caché y fuerza re-sincronización. */
     private static void probarMovimientoRechazado() throws Exception {
         var estado = new EstadoSimulado(0, 0, 10);
         try (var srv = ServidorPrueba.iniciar(estado)) {
@@ -123,6 +132,7 @@ public final class EntornoBuscadorDbaPrueba {
         }
     }
 
+    /** Comprueba que si la posición oficial difiere al llegar se re-sincronizan bumpers y energía. */
     private static void probarDesfaseAlLlegar() throws Exception {
         var estado = new EstadoSimulado(0, 0, 10);
         try (var srv = ServidorPrueba.iniciar(estado)) {
@@ -145,6 +155,7 @@ public final class EntornoBuscadorDbaPrueba {
         }
     }
 
+    /** Comprueba que entre dos destinos consecutivos se reutiliza la posición ya confirmada. */
     private static void probarDosTramosSeguidos() throws Exception {
         var estado = new EstadoSimulado(0, 0, 10);
         try (var srv = ServidorPrueba.iniciar(estado)) {
@@ -172,6 +183,7 @@ public final class EntornoBuscadorDbaPrueba {
         }
     }
 
+    /** Comprueba las validaciones de LaboratorioDba sobre roles, tipo de reto y kind=NONE. */
     private static void probarLaboratorioDba() throws Exception {
         var estado = new EstadoSimulado(0, 0, 10);
         try (var srv = ServidorPrueba.iniciar(estado)) {
@@ -223,6 +235,7 @@ public final class EntornoBuscadorDbaPrueba {
         }
     }
 
+    /** Estado compartido entre el servidor HTTP de prueba y los casos de verificación. */
     private static final class EstadoSimulado {
         volatile int x;
         volatile int y;
@@ -246,6 +259,7 @@ public final class EntornoBuscadorDbaPrueba {
         }
     }
 
+    /** Servidor HTTP mínimo en loopback que simula las rutas REST de DBA Lab. */
     private static final class ServidorPrueba implements AutoCloseable {
         private final HttpServer server;
         private final java.util.concurrent.ExecutorService hilos;

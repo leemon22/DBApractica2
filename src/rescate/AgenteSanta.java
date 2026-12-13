@@ -22,6 +22,7 @@ public class AgenteSanta extends Agent {
     /** Candidaturas que se prueban si el sorteo rechaza al buscador. */
     static final int MAX_INTENTOS = 20;
 
+    // Adaptador del laboratorio y reto asignado (se crean en setup si arranca con JADE)
     private LaboratorioSanta lab;
     private long retoId;
     private String runId;
@@ -30,12 +31,13 @@ public class AgenteSanta extends Agent {
     /** Constructor sin argumentos para instanciación estándar de JADE. */
     public AgenteSanta() {}
 
-    /** El reto es el mapa: 20 (100x100), 21 (1.000x1.000) o 22 (10.000x10.000). */
+    /** Constructor con inyección de laboratorio y reto, pensado para pruebas locales. */
     public AgenteSanta(LaboratorioSanta lab, long retoId) {
         this.lab = lab;
         this.retoId = retoId;
     }
 
+    /** Inicializa el entorno de Santa si falta y registra su único comportamiento. */
     @Override
     protected void setup() {
         if (lab == null) {
