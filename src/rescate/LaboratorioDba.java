@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import grid.Posicion;
 
 import java.io.IOException;
+import java.util.Map;
 
 /** DBA Lab de verdad: operaciones de Santa y Rudolph, y el entorno del buscador. */
 public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
@@ -28,13 +29,11 @@ public class LaboratorioDba implements LaboratorioSanta, LaboratorioRudolph {
         rudolph = exigirRol(participantes, "RUDOLPH", retoId).agentTypeId();
         var principal = exigirRol(participantes, "PRINCIPAL", retoId);
         buscador = principal.agentTypeId();
-        buscadorTieneEnergia =
-                principal.sensorCodes().isEmpty()
-                        || principal.sensorCodes().contains("grid.energy");
+        buscadorTieneEnergia = principal.sensorCodes().contains("grid.energy");
     }
 
     private static ClienteRescate.Participante exigirRol(
-            java.util.Map<String, ClienteRescate.Participante> participantes,
+            Map<String, ClienteRescate.Participante> participantes,
             String rol,
             long retoId) {
         var participante = participantes.get(rol);

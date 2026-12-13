@@ -54,8 +54,13 @@ public class ClienteRescate extends ClienteHttpDba {
     public Map<String, Participante> getParticipantes(long retoId)
             throws IOException, InterruptedException {
         JsonObject detalle = enviarGet("/challenges/" + retoId);
+        String environmentType = leerTexto(detalle, "environmentType");
+        if (!"GRID_2D".equals(environmentType)) {
+            throw new IllegalStateException(
+                    "El reto " + retoId + " no es GRID_2D: " + environmentType);
+        }
         String missionType = leerTexto(detalle, "missionType");
-        if (missionType != null && !"RESCUE".equals(missionType)) {
+        if (!"RESCUE".equals(missionType)) {
             throw new IllegalStateException(
                     "El reto " + retoId + " no es de rescate: " + missionType);
         }
@@ -106,12 +111,12 @@ public class ClienteRescate extends ClienteHttpDba {
         JsonObject r;
         try {
             r = enviarPost(rutaAcciones, cuerpo.toString());
-            if (enCurso(r)) {
-                r = esperarResultado(rutaAcciones, r.get("actionId").getAsLong(), limite);
-            }
         } catch (IOException | ErrorHttp e) {
             if (!esPasajero(e)) throw e;
             r = recuperar(rutaAcciones, cuerpo, limite);
+        }
+        if (enCurso(r)) {
+            r = esperarResultado(rutaAcciones, r.get("actionId").getAsLong(), limite);
         }
         confirmadas.put(rutaAcciones, r.get("actionId").getAsLong());
         return new RespuestaAccion(
@@ -202,22 +207,45 @@ public class ClienteRescate extends ClienteHttpDba {
         }
     }
 
-    private static boolean coincideInput(JsonObject input, JsonObject esperado) {
-        String accionInput = input.has("actionCode") ? input.get("actionCode").getAsString() : null;
-        String accionEsperada = esperado.get("actionCode").getAsString();
+    private boolean coincideInput(JsonObject input, JsonObject esperado) {
+        String accionInput = leerTexto(input, "actionCode");
+        String accionEsperada = leerTexto(esperado, "actionCode");
         if (!Objects.equals(accionInput, accionEsperada)) return false;
         if (!esperado.has("request")) return true;
-        return Objects.equals(input.get("request"), esperado.get("request"));
+        JsonElement reqInput = input.get("request");
+        JsonElement reqEsperado = esperado.get("request");
+        if (reqInput == null || !reqInput.isJsonObject() || !reqEsperado.isJsonObject()) {
+            return Objects.equals(reqInput, reqEsperado);
+        }
+        return objetosEquivalentesSinNulos(
+                reqInput.getAsJsonObject(), reqEsperado.getAsJsonObject());
     }
 
-    private static boolean enCurso(JsonObject accion) {
-        return "STARTED".equals(accion.get("actionStatus").getAsString());
+    private static boolean objetosEquivalentesSinNulos(JsonObject a, JsonObject b) {
+        for (var entry : a.entrySet()) {
+            JsonElement valA = entry.getValue();
+            if (valA == null || valA.isJsonNull()) continue;
+            JsonElement valB = b.get(entry.getKey());
+            if (!Objects.equals(valA, valB)) return false;
+        }
+        for (var entry : b.entrySet()) {
+            JsonElement valB = entry.getValue();
+            if (valB == null || valB.isJsonNull()) continue;
+            JsonElement valA = a.get(entry.getKey());
+            if (!Objects.equals(valA, valB)) return false;
+        }
+        return true;
+    }
+
+    private boolean enCurso(JsonObject accion) {
+        return "STARTED".equals(leerTexto(accion, "actionStatus"));
     }
 
     /** Fallo de red, resultado sin confirmar u operación en curso: merece la pena esperar. */
     private static boolean esPasajero(Exception e) {
         if (!(e instanceof ErrorHttp http)) return true;
-        return http.estado() >= 500 || e.getMessage().contains("RUN_BUSY");
+        String mensaje = e.getMessage();
+        return http.estado() >= 500 || (mensaje != null && mensaje.contains("RUN_BUSY"));
     }
 
     private static String ruta(String runId, int tipo) {

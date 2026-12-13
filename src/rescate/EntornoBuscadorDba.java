@@ -43,6 +43,8 @@ final class EntornoBuscadorDba extends EntornoBuscador {
         this.sincronizado = false;
         this.posicionOficialConfirmada = false;
         this.posicionActual = null;
+        this.modoEnergia = "UNLIMITED";
+        this.energiaRestante = Integer.MAX_VALUE;
         estadoActual = cliente.consultarEstado(runId);
         visualizador.mostrarInicio(runId, estadoActual);
     }
@@ -64,8 +66,10 @@ final class EntornoBuscadorDba extends EntornoBuscador {
             if (posicionActual.equals(objetivo)) {
                 bloqueadas = EnumSet.noneOf(Direccion.class);
             } else {
+                sincronizado = false;
                 bloqueadas = leerBumpers();
                 actualizarEnergia();
+                sincronizado = true;
             }
         } else {
             bloqueadas = leerBumpers();
@@ -96,7 +100,11 @@ final class EntornoBuscadorDba extends EntornoBuscador {
             throw new IllegalStateException(
                     "Movimiento rechazado: " + respuesta.motivo().orElse("sin motivo"));
         }
-        posicionActual = posicionActual.mover(accion);
+        if (posicionActual != null) {
+            posicionActual = posicionActual.mover(accion);
+        } else {
+            sincronizado = false;
+        }
         posicionOficialConfirmada = false;
         if ("FINITE".equals(modoEnergia)) {
             energiaRestante = Math.max(0, energiaRestante - 1);

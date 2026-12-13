@@ -21,6 +21,9 @@ public final class EntornoBuscadorDbaPrueba {
         probarSinSensorDeEnergia();
         probarCierreEnLectura();
         probarMovimientoRechazado();
+        probarDesfaseAlLlegar();
+        probarDosTramosSeguidos();
+        probarLaboratorioDba();
         System.out.println("ENTORNO_BUSCADOR_DBA_OK");
     }
 
@@ -120,16 +123,121 @@ public final class EntornoBuscadorDbaPrueba {
         }
     }
 
+    private static void probarDesfaseAlLlegar() throws Exception {
+        var estado = new EstadoSimulado(0, 0, 10);
+        try (var srv = ServidorPrueba.iniciar(estado)) {
+            var cliente = new ClienteRescate(srv.url(), "ficticio", 0);
+            var entorno = new EntornoBuscadorDba(cliente, 3, true);
+            entorno.unirse("7");
+            entorno.fijarObjetivo(new Posicion(1, 0));
+
+            entorno.leerSensores(); // pos=1, bumpers=1, energy=1
+            entorno.ejecutarAccion(Direccion.ESTE);
+            // Simulamos que el servidor tiene otra posición oficial distinta de (1,0).
+            estado.x = 0;
+
+            SensoresGrid s = entorno.leerSensores();
+            exigir(!s.enObjetivo(), "No debe dar llegada si grid.position oficial difiere");
+            exigir(s.posicion().equals(new Posicion(0, 0)), "Debe adoptar la posición oficial");
+            exigir(estado.posCalls == 2, "Debe haber consultado grid.position oficial");
+            exigir(estado.bumperCalls == 2, "Debe leer bumpers tras detectar desfase");
+            exigir(estado.energyCalls == 2, "Debe leer energy tras detectar desfase");
+        }
+    }
+
+    private static void probarDosTramosSeguidos() throws Exception {
+        var estado = new EstadoSimulado(0, 0, 10);
+        try (var srv = ServidorPrueba.iniciar(estado)) {
+            var cliente = new ClienteRescate(srv.url(), "ficticio", 0);
+            var entorno = new EntornoBuscadorDba(cliente, 3, true);
+            entorno.unirse("7");
+
+            // Tramo 1: (0,0) -> (1,0)
+            entorno.fijarObjetivo(new Posicion(1, 0));
+            entorno.leerSensores();
+            entorno.ejecutarAccion(Direccion.ESTE);
+            exigir(entorno.leerSensores().enObjetivo(), "Llegada tramo 1");
+
+            // Tramo 2: (1,0) -> (2,0) reutilizando la posición oficial ya confirmada.
+            entorno.fijarObjetivo(new Posicion(2, 0));
+            SensoresGrid inicioTramo2 = entorno.leerSensores();
+            exigir(!inicioTramo2.enObjetivo(), "Inicio tramo 2");
+            exigir(estado.posCalls == 2, "No debe releer position al empezar tramo 2");
+            exigir(estado.energyCalls == 1, "No debe releer energy al empezar tramo 2");
+            exigir(estado.bumperCalls == 2, "Solo debe leer bumpers en tramo 2");
+
+            entorno.ejecutarAccion(Direccion.ESTE);
+            exigir(entorno.leerSensores().enObjetivo(), "Llegada tramo 2");
+            exigir(estado.posCalls == 3, "Debe confirmar posición oficial al final del tramo 2");
+        }
+    }
+
+    private static void probarLaboratorioDba() throws Exception {
+        var estado = new EstadoSimulado(0, 0, 10);
+        try (var srv = ServidorPrueba.iniciar(estado)) {
+            var cliente = new ClienteRescate(srv.url(), "ficticio", 0);
+
+            // Reto válido sin grid.energy en PRINCIPAL.
+            estado.sensorCodesPrincipal = "[\"grid.position\",\"grid.bumpers\"]";
+            var labSinEnergia = new LaboratorioDba(cliente, 20);
+            var entornoSin = labSinEnergia.entornoBuscador();
+            entornoSin.unirse("7");
+            entornoSin.fijarObjetivo(new Posicion(1, 0));
+            exigir(
+                    "UNLIMITED".equals(entornoSin.leerSensores().modoEnergia()),
+                    "Sin grid.energy en sensorCodes debe ser UNLIMITED");
+            exigir(estado.energyCalls == 0, "No debe consultar grid.energy si no está en sensorCodes");
+
+            // Reto con missionType != RESCUE debe rechazarse.
+            estado.missionType = "OTHER";
+            boolean falloTipo = false;
+            try {
+                new LaboratorioDba(cliente, 20);
+            } catch (IllegalStateException esperado) {
+                falloTipo = true;
+            }
+            exigir(falloTipo, "Debe rechazar missionType distinto de RESCUE");
+            estado.missionType = "RESCUE";
+
+            // Rol faltante debe rechazarse.
+            estado.incluirRudolph = false;
+            boolean falloRol = false;
+            try {
+                new LaboratorioDba(cliente, 20);
+            } catch (IllegalStateException esperado) {
+                falloRol = true;
+            }
+            exigir(falloRol, "Debe rechazar reto si falta RUDOLPH");
+            estado.incluirRudolph = true;
+
+            // grid.rescue.objective con kind="NONE" debe lanzar FalloMision.
+            var lab = new LaboratorioDba(cliente, 20);
+            estado.objectiveKind = "NONE";
+            boolean falloNone = false;
+            try {
+                lab.primerObjetivo("7");
+            } catch (FalloMision esperado) {
+                falloNone = true;
+            }
+            exigir(falloNone, "kind=NONE debe lanzar FalloMision");
+        }
+    }
+
     private static final class EstadoSimulado {
-        int x;
-        int y;
-        int energia;
-        int posCalls;
-        int bumperCalls;
-        int energyCalls;
-        int actionCalls;
-        boolean terminarEnBumpers;
-        boolean rechazarProximaAccion;
+        volatile int x;
+        volatile int y;
+        volatile int energia;
+        volatile int posCalls;
+        volatile int bumperCalls;
+        volatile int energyCalls;
+        volatile int actionCalls;
+        volatile boolean terminarEnBumpers;
+        volatile boolean rechazarProximaAccion;
+        volatile String missionType = "RESCUE";
+        volatile boolean incluirRudolph = true;
+        volatile String sensorCodesPrincipal =
+                "[\"grid.position\",\"grid.bumpers\",\"grid.energy\"]";
+        volatile String objectiveKind = "REINDEER";
 
         EstadoSimulado(int x, int y, int energia) {
             this.x = x;
@@ -159,8 +267,30 @@ public final class EntornoBuscadorDbaPrueba {
                                 new String(
                                         e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                         String json;
-                        if (ruta.equals("/runs/7")) {
+                        if (ruta.equals("/challenges/20")) {
+                            String rudolph =
+                                    st.incluirRudolph
+                                            ? ",{\"roleCode\":\"RUDOLPH\",\"agentTypeId\":2,\"sensorCodes\":[\"grid.rescue.objective\"],\"actionCodes\":[\"grid.rescue.next-objective\"]}"
+                                            : "";
+                            json =
+                                    "{\"id\":20,\"environmentType\":\"GRID_2D\",\"missionType\":\""
+                                            + st.missionType
+                                            + "\",\"agents\":["
+                                            + "{\"roleCode\":\"SANTA\",\"agentTypeId\":1,\"sensorCodes\":[],\"actionCodes\":[\"grid.rescue.validate\",\"grid.rescue.deliver\"]},"
+                                            + "{\"roleCode\":\"PRINCIPAL\",\"agentTypeId\":3,\"sensorCodes\":"
+                                            + st.sensorCodesPrincipal
+                                            + ",\"actionCodes\":[]}"
+                                            + rudolph
+                                            + "]}";
+                        } else if (ruta.equals("/runs/7")) {
                             json = "{\"runId\":7,\"runStatus\":\"ACTIVE\"}";
+                        } else if (ruta.endsWith("/perceptions/grid.rescue.objective")) {
+                            json =
+                                    "{\"value\":{\"kind\":\""
+                                            + st.objectiveKind
+                                            + "\",\"id\":1,\"x\":1,\"y\":0},"
+                                            + CONTROL_ACTIVO
+                                            + "}";
                         } else if (ruta.endsWith("/perceptions/grid.position")) {
                             st.posCalls++;
                             json =

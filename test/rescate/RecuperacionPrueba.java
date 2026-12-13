@@ -1,5 +1,6 @@
 package rescate;
 
+import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpServer;
 
 import java.net.InetSocketAddress;
@@ -10,10 +11,12 @@ import java.util.concurrent.Executors;
 public final class RecuperacionPrueba {
     private static final String CONTROL = "\"control\":{\"runId\":7,\"runStatus\":\"ACTIVE\"}";
 
-    private static int aplicadas;
-    private static int peticiones;
-    private static int lecturas;
-    private static int consultasId;
+    private static volatile int aplicadas;
+    private static volatile int peticiones;
+    private static volatile int lecturas;
+    private static volatile int consultasId;
+    private static volatile String ultimoStatus = "APPLIED";
+    private static volatile String ultimoInputJson = "{\"actionCode\":\"grid.move.east\"}";
 
     public static void main(String[] args) throws Exception {
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -29,19 +32,41 @@ public final class RecuperacionPrueba {
                     String json;
                     if (ruta.endsWith("/actions/last")) {
                         estado = aplicadas == 0 ? 404 : 200;
-                        json = accion("APPLIED");
+                        json = accion(ultimoStatus, ultimoInputJson);
                     } else if (ruta.matches(".*/actions/\\d+")) {
                         consultasId++;
-                        json = accion(consultasId < 2 ? "STARTED" : "APPLIED");
+                        json = accion(consultasId < 2 ? "STARTED" : "APPLIED", ultimoInputJson);
                     } else if (ruta.endsWith("/actions")) {
                         peticiones++;
                         // 1: normal. 2: aplicada, respuesta perdida. 3: aplicada, 503.
                         // 4: perdida antes de aplicarse. 5: repetición de la 4.
                         // 6: STARTED y se resuelve consultando GET /actions/{id}.
+                        // 7: perdida con request FIRST, /last devuelve objectiveId:null.
+                        // 8: perdida pero /last devuelve STARTED y luego APPLIED por /actions/{id}.
+                        // 9: perdida con /last de otro actionCode -> debe repetir tras 3 consultas.
                         if (peticiones != 4) aplicadas++;
-                        cortar = peticiones == 2 || peticiones == 4;
+                        cortar =
+                                peticiones == 2
+                                        || peticiones == 4
+                                        || peticiones == 7
+                                        || peticiones == 8
+                                        || peticiones == 9;
                         if (peticiones == 3) estado = 503;
-                        json = accion(peticiones == 6 ? "STARTED" : "APPLIED");
+                        if (peticiones == 7) {
+                            ultimoStatus = "APPLIED";
+                            ultimoInputJson =
+                                    "{\"actionCode\":\"grid.rescue.next-objective\","
+                                            + "\"request\":{\"kind\":\"FIRST\",\"objectiveId\":null}}";
+                        } else if (peticiones == 8) {
+                            ultimoStatus = "STARTED";
+                            ultimoInputJson = "{\"actionCode\":\"grid.move.east\"}";
+                        } else if (peticiones == 9) {
+                            ultimoStatus = "APPLIED";
+                            ultimoInputJson = "{\"actionCode\":\"grid.move.west\"}";
+                        } else if (peticiones == 10) {
+                            ultimoInputJson = "{\"actionCode\":\"grid.move.east\"}";
+                        }
+                        json = accion(peticiones == 6 ? "STARTED" : "APPLIED", ultimoInputJson);
                     } else {
                         cortar = ++lecturas == 1;
                         json = "{\"value\":{\"x\":1}," + CONTROL + "}";
@@ -64,6 +89,25 @@ public final class RecuperacionPrueba {
             }
             exigir(peticiones == 6, "Solo debía repetirse la acción no registrada");
             exigir(consultasId == 2, "Debe consultar GET /actions/{id} hasta terminar");
+
+            // 7: request FIRST con objectiveId:null en /actions/last -> no repite POST.
+            JsonObject reqFirst = new JsonObject();
+            reqFirst.addProperty("kind", "FIRST");
+            exigir(
+                    cliente.actuar("7", 2, "grid.rescue.next-objective", reqFirst).isAplicada(),
+                    "FIRST con campo null en input");
+            exigir(peticiones == 7 && aplicadas == 6, "No debía repetir FIRST");
+
+            // 8: /actions/last devuelve STARTED -> pasa a esperarResultado con GET /actions/{id}.
+            consultasId = 0;
+            exigir(cliente.actuar("7", 3, "grid.move.east", null).isAplicada(), "STARTED en /last");
+            exigir(peticiones == 8 && aplicadas == 7, "No debía repetir en STARTED en /last");
+            exigir(consultasId == 2, "Debía sondear GET /actions/{id} tras /last STARTED");
+
+            // 9: /actions/last devuelve otro actionCode -> no coincide y repite POST.
+            exigir(cliente.actuar("7", 3, "grid.move.east", null).isAplicada(), "Mismatch input");
+            exigir(peticiones == 10 && aplicadas == 9, "Debía repetir POST si input no coincide");
+
             exigir(cliente.leer("7", 3, "grid.position").getInt("x") == 1, "Lectura");
             exigir(lecturas == 2, "La lectura cortada se repite");
         } finally {
@@ -73,12 +117,14 @@ public final class RecuperacionPrueba {
         System.out.println("RECUPERACION_OK");
     }
 
-    private static String accion(String status) {
+    private static String accion(String status, String inputJson) {
         return "{\"actionId\":"
                 + aplicadas
                 + ",\"actionStatus\":\""
                 + status
-                + "\",\"input\":{\"actionCode\":\"grid.move.east\"},"
+                + "\",\"input\":"
+                + inputJson
+                + ","
                 + CONTROL
                 + "}";
     }
