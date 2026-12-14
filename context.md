@@ -565,6 +565,8 @@ Al recibir este archivo, procede así:
 
 Los 7 puntos del M2 están asegurados. **El M3 no es viable con `PoliticaGridV2`**: 60.000 de energía y unos 0,25 s por movimiento. Hace falta la navegación con memoria del mapa (Rodrigo) antes de gastar otro run.
 
+**Actualización 14/12/2026:** los tres mapas están resueltos con la navegación con memoria (`PoliticaGridMemoria`), incluido el M3 (run 5029). Ver 10.6.
+
 ### 10.2 Qué hay en la rama `martin/p3-protocolo`
 
 - **Paquete `rescate`:** `AgenteSanta`, `AgenteBuscador`, `AgenteRudolph` y `AgenteElfo`. Cada uno recibe por constructor lo que necesita; `LanzadorRescate` los arranca con `acceptNewAgent`, sin argumentos de JADE.
@@ -588,8 +590,69 @@ Los 7 puntos del M2 están asegurados. **El M3 no es viable con `PoliticaGridV2`
 
 ### 10.5 Pendiente
 
-- Navegación para el M3 (Rodrigo): memoria del mapa entre destinos y un plan B ante ciclos. Probarla primero en el banco local.
+- ~~Navegación para el M3 (Rodrigo)~~: hecho, ver 10.6.
+- **[POR VALIDAR] Decisión del grupo** sobre sustituir `PoliticaGridV2` por `PoliticaGridMemoria` en el buscador (el punto 9 de la sección 9 lo exige). Las pruebas de 10.6 están a favor.
+- Revisar y mezclar las ramas `pedro/p3-dba-optimizacion` y `rodrigo/p3-navegacion` antes de la entrega del 16/12.
+- `BancoRescateGrid` con mapas de 10.000 × 10.000: su A* de referencia se rinde a los 30 millones de nodos y entonces descarta el destino, así que las misiones generadas salen demasiado cortas. Cambiarlo por un BFS exacto por niveles. No bloquea nada: el M3 real ya está resuelto.
 - Enseñar el diagrama de secuencia al profesor y cerrar la memoria y el vídeo (Cristina).
+
+### 10.6 Navegación con memoria del mapa: `PoliticaGridMemoria` (Rodrigo, 14/12/2026)
+
+Rama `rodrigo/p3-navegacion`, creada desde `pedro/p3-dba-optimizacion`.
+
+**Por qué.** La V2 (Bug0) decide solo con los bumpers del paso actual. En el M3 (run 4557) se quedó rodeando un muro: 14.500 movimientos sin llegar al primer reno. El guion permite conservar lo percibido durante la ejecución, así que la navegación pasa a usar memoria del mapa.
+
+**Algoritmo.** Es la «exploración por fronteras» del Tema 2 con el criterio combinado (coste de la ruta conocida + Manhattan a EVA), que equivale a A* sobre el mapa de creencias:
+
+1. Cada lectura de bumpers se anota en `MapaConocido`: las vecinas bloqueadas quedan como obstáculo.
+2. Si no hay plan, o un obstáculo recién descubierto lo corta, se planifica con A* desde la posición actual hasta el destino. Lo desconocido se supone libre (suposición de espacio libre); lo bloqueado conocido se evita.
+3. Se da el siguiente paso del plan.
+
+- **A* adaptativo.** Al terminar cada búsqueda, las celdas expandidas aprenden H = f* − g, igual que LRTA* aprende H (Tema 2). La siguiente búsqueda hacia el mismo destino no vuelve a abrir esa zona. Sigue siendo admisible porque los costes solo suben (lo desconocido pasa a bloqueado, nunca al revés).
+- **Sin ciclos.** Cada replanificación usa todo lo aprendido: nunca reintenta un camino que sabe cortado. Por eso no hace falta el «plan B ante ciclos» del reparto. Si el destino está encerrado, explora lo alcanzable y se para con `ParadaNavegacion` sin chocar.
+- **Multidestino.** `reiniciar()` (al recibir cada reno) descarta el plan pero conserva el mapa; `olvidarMapa()` (al unirse a un run) lo borra.
+- **Energía.** Solo se mueve si quedan al menos 2 unidades: tras moverse debe quedar 1, o el run termina antes de la entrega.
+- **Salvaguarda.** Nunca devuelve una dirección con bumper `true`.
+
+**Clases y cambios**
+
+| Archivo | Qué |
+|---|---|
+| `src/grid/PoliticaGridMemoria.java` | La política (nueva) |
+| `src/grid/MapaConocido.java` | Celdas visitadas y bloqueadas percibidas en el run (nueva) |
+| `src/grid/TablaCeldas.java` | Tabla hash primitiva celda → int (nueva). `HashMap<Long, …>` no sirve: el hash de `Long` para `x << 32 \| y` vale `x ^ y`, miles de celdas colisionan y el banco se quedaba bloqueado |
+| `src/rescate/AgenteBuscador.java` | Usa `PoliticaGridMemoria` en lugar de `PoliticaGridV2` |
+| `src/rescate/EntornoBuscadorDba.java` | En una celda ya visitada reutiliza los bumpers leídos entonces: el paso cuesta 1 petición en vez de 2 |
+| `test/grid/PoliticaGridMemoriaPrueba.java` | Pruebas unitarias (nueva, incluida en `pruebas-locales`) |
+| `test/grid/BancoRescateGrid.java` | Banco de misiones de 9 destinos en mapas grandes, V2 frente a memoria (nuevo). `make banco-rescate LADO=1000 MAPAS=3` |
+| `test/grid/BancoMapasGrid.java` | Incluye la política con memoria; modo traza con `memoria` |
+| `test/rescate/EntornoBuscadorDbaPrueba.java` | Prueba de la reutilización de bumpers |
+
+El cambio en `base.Agente` que preveía el reparto ya no hace falta: los agentes del rescate extienden directamente el `Agent` de JADE.
+
+**Evidencia en simulación [VERIFICADO, 14/12/2026]**
+
+| Banco | V2 | Memoria |
+|---|---|---|
+| `BancoMapasGrid` (7 mapas del guion + aleatorios, 83.290 casos) | 99,97 % (27 paradas por ciclo) | **100 %**, 0 choques |
+| Pasos de más, muro vertical (media / máx.) | 6,9 / 46 | 3,8 / 24 |
+| `BancoRescateGrid` 1.000 × 1.000 (12 misiones de 9 destinos) | 10 de 12; hasta ×11 del óptimo | **12 de 12**; ×1,01–×2,96 |
+| Obstáculos sueltos (1.000 × 1.000) | ×1,06 | ×1,10 (único caso en que la V2 gana) |
+
+Cálculo de la política: 2,4 ms por paso de media y 623 ms en el peor paso, despreciable frente a lo que tarda cada movimiento en DBA Lab.
+
+**Evidencia en DBA Lab [VERIFICADO, 14/12/2026]** (token de Rodrigo)
+
+| Reto | Run | Resultado | Movimientos | Energía sobrante | Duración |
+|---|---|---|---|---|---|
+| 20 (M1) | 5010 | `SUCCEEDED` / `RESCUE_DELIVERED` | entre 300 y 400 | más de 20 | unos minutos |
+| 21 (M2) | 5011 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 4.750 (la V2, ≈ 4.500) | ≈ 2.250 | ≈ 15 min |
+| 22 (M3) | 5029 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 48.750 de 60.000 | ≈ 11.250 | 2 h 54 min |
+
+El resultado se toma del «HoHoHo!» de Santa, que `AgenteSanta` solo envía si DBA Lab devuelve `SUCCEEDED` con `RESCUE_DELIVERED`.
+
+- **El M3** es un laberinto de pasillos con muros cada 50 celdas. Los tramos costaron entre ×1,2 y ×1,7 la distancia Manhattan; los primeros fueron los más caros, cuando aún no conocía el mapa.
+- **Tiempo:** ≈ 0,21 s por movimiento. Es casi todo red: lectura de bumpers (~80 ms por la VPN, omitida en celdas ya visitadas), movimiento (~80 ms) y la pausa de 50 ms del bucle (`DELAY_PREDETERMINADO_MS`, indicación del profesor). Para repetir el M3: equipo enchufado, sin suspender (se lanzó con `systemd-inhibit`), VPN conectada y sin otros runs abiertos.
 
 ---
 

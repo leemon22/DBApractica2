@@ -28,6 +28,7 @@ public final class EntornoBuscadorDbaPrueba {
         probarMovimientoRechazado();
         probarDesfaseAlLlegar();
         probarDosTramosSeguidos();
+        probarCeldaYaVisitada();
         probarLaboratorioDba();
         System.out.println("ENTORNO_BUSCADOR_DBA_OK");
     }
@@ -180,6 +181,34 @@ public final class EntornoBuscadorDbaPrueba {
             entorno.ejecutarAccion(Direccion.ESTE);
             exigir(entorno.leerSensores().enObjetivo(), "Llegada tramo 2");
             exigir(estado.posCalls == 3, "Debe confirmar posición oficial al final del tramo 2");
+        }
+    }
+
+    /** Al volver a una celda ya visitada se reutilizan sus bumpers: el paso cuesta una petición. */
+    private static void probarCeldaYaVisitada() throws Exception {
+        var estado = new EstadoSimulado(0, 0, 10);
+        try (var srv = ServidorPrueba.iniciar(estado)) {
+            var cliente = new ClienteRescate(srv.url(), "ficticio", 0);
+            var entorno = new EntornoBuscadorDba(cliente, 3, true);
+            entorno.unirse("7");
+            entorno.fijarObjetivo(new Posicion(5, 0));
+
+            entorno.leerSensores(); // (0,0): sincronización, lee bumpers
+            entorno.ejecutarAccion(Direccion.ESTE);
+            entorno.leerSensores(); // (1,0): celda nueva, lee bumpers
+            exigir(estado.bumperCalls == 2, "Dos celdas nuevas, dos lecturas de bumpers");
+
+            entorno.ejecutarAccion(Direccion.OESTE);
+            SensoresGrid vuelta = entorno.leerSensores(); // (0,0) otra vez
+            exigir(vuelta.posicion().equals(new Posicion(0, 0)), "De vuelta en (0,0)");
+            exigir(estado.bumperCalls == 2, "En una celda ya visitada no se leen los bumpers");
+            // El servidor simulado no marca ningún muro: se devuelve lo leído, sin añadir nada
+            exigir(vuelta.bloqueadas().isEmpty(), "Bumpers de (0,0) tal como se leyeron");
+
+            // Otro run: lo recordado no vale
+            entorno.unirse("7");
+            entorno.leerSensores();
+            exigir(estado.bumperCalls == 3, "Tras unirse a otro run vuelve a leer");
         }
     }
 

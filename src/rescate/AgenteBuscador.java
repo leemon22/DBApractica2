@@ -3,7 +3,7 @@ package rescate;
 import base.BucleAgentico;
 
 import grid.Direccion;
-import grid.PoliticaGridV2;
+import grid.PoliticaGridMemoria;
 import grid.SensoresGrid;
 
 import jade.core.Agent;
@@ -67,8 +67,8 @@ public class AgenteBuscador extends Agent {
         private String runId;
         private String conversacionDestinos;
         private Objetivo objetivo;
-        // Política de navegación reutilizada entre los distintos destinos de la misión
-        private final PoliticaGridV2 politica = new PoliticaGridV2();
+        // Navegación con memoria del mapa: lo percibido en un tramo sirve para los siguientes
+        private final PoliticaGridMemoria politica = new PoliticaGridMemoria();
 
         @Override
         public void action() {
@@ -120,6 +120,7 @@ public class AgenteBuscador extends Agent {
                     Conversacion.leerRunId(decision)
                             .orElseThrow(() -> new ErrorProtocolo("Falta el runId: " + decision));
             entorno.unirse(runId);
+            politica.olvidarMapa(); // otro run: lo aprendido antes no se da por bueno
             estado = Estado.PEDIR_DESTINO;
         }
 
@@ -156,7 +157,7 @@ public class AgenteBuscador extends Agent {
                 throw new ErrorProtocolo("Rudolph: " + ultimoDeRudolph.getContent());
             objetivo = Objetivo.deContenido(ultimoDeRudolph.getContent());
             entorno.fijarObjetivo(objetivo.posicion());
-            politica.reiniciar();
+            politica.reiniciar(); // descarta el plan anterior, conserva el mapa conocido
             estado = Estado.NAVEGAR;
         }
 

@@ -21,6 +21,7 @@
         <prueba-local clase="base.InfraestructuraPrueba"/>
         <prueba-local clase="termostato.TermostatoPrueba"/>
         <prueba-local clase="grid.PoliticaGridPrueba"/>
+        <prueba-local clase="grid.PoliticaGridMemoriaPrueba"/>
         <prueba-local clase="grid.VisualizadorGridCliPrueba"/>
         <prueba-local clase="grid.control.ControladorGridPrueba"/>
         <prueba-local clase="grid.vista.MapaExploradoPrueba"/>

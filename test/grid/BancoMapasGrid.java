@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  * Uso, desde la raíz del proyecto:
  * <pre>
  *   java -cp CLASES grid.BancoMapasGrid
- *   java -cp CLASES grid.BancoMapasGrid traza "Barrera en C" X0 Y0 X1 Y1 v1|v2
+ *   java -cp CLASES grid.BancoMapasGrid traza "Barrera en C" X0 Y0 X1 Y1 v1|v2|memoria
  * </pre>
  * El segundo modo dibuja el recorrido de un caso concreto (x = columna, y = fila desde arriba).
  */
@@ -119,6 +119,7 @@ public final class BancoMapasGrid {
     static {
         POLITICAS.put("V1", PoliticaGrid::new);
         POLITICAS.put("V2", PoliticaGridV2::new);
+        POLITICAS.put("Memoria", PoliticaGridMemoria::new);
     }
 
     // Mapas aleatorios: semilla fija para que los resultados sean reproducibles.
@@ -214,7 +215,7 @@ public final class BancoMapasGrid {
         }
 
         boolean inseguro = false;
-        System.out.println("Banco de PoliticaGrid (V1) y PoliticaGridV2 (V2)");
+        System.out.println("Banco de PoliticaGrid (V1), PoliticaGridV2 (V2) y PoliticaGridMemoria");
         System.out.println("Mapas de la primera tanda: todas las combinaciones inicio != objetivo en celdas libres.");
 
         Map<String, List<Mapa>> grupos = new LinkedHashMap<>();
@@ -287,7 +288,8 @@ public final class BancoMapasGrid {
             Direccion accion;
             try {
                 accion = politica.aplicar(new SensoresGrid(posicion, objetivo, bloqueadas, "INFINITE", 0));
-            } catch (PoliticaGrid.ParadaNavegacion | PoliticaGridV2.ParadaNavegacion parada) {
+            } catch (PoliticaGrid.ParadaNavegacion | PoliticaGridV2.ParadaNavegacion
+                    | PoliticaGridMemoria.ParadaNavegacion parada) {
                 Resultado r = parada.getMessage().startsWith("Ciclo") ? Resultado.PARADA_CICLO : Resultado.PARADA_OTRA;
                 return new Caso(r, pasos, "paso " + pasos + ": " + parada.getMessage());
             } catch (RuntimeException e) {
@@ -472,7 +474,7 @@ public final class BancoMapasGrid {
 
     private static void trazar(String[] args) {
         if (args.length != 7) {
-            System.out.println("Uso: traza \"<mapa>\" X0 Y0 X1 Y1 v1|v2");
+            System.out.println("Uso: traza \"<mapa>\" X0 Y0 X1 Y1 v1|v2|memoria");
             System.out.println("Mapas: " + MAPAS_PRIMERA_TANDA.keySet());
             return;
         }
@@ -483,9 +485,11 @@ public final class BancoMapasGrid {
         String nombre = mapa.nombre();
         Posicion inicio = new Posicion(Integer.parseInt(args[2]), Integer.parseInt(args[3]));
         Posicion objetivo = new Posicion(Integer.parseInt(args[4]), Integer.parseInt(args[5]));
-        Supplier<Politica<SensoresGrid, Direccion>> fabrica = POLITICAS.get(args[6].toUpperCase(Locale.ROOT));
+        Supplier<Politica<SensoresGrid, Direccion>> fabrica = POLITICAS.entrySet().stream()
+                .filter(e -> e.getKey().equalsIgnoreCase(args[6])).map(Map.Entry::getValue)
+                .findFirst().orElse(null);
         if (fabrica == null || !mapa.libre(inicio) || !mapa.libre(objetivo)) {
-            throw new IllegalArgumentException("Política (v1|v2) desconocida o inicio/objetivo sobre obstáculo");
+            throw new IllegalArgumentException("Política (v1|v2|memoria) desconocida o inicio/objetivo sobre obstáculo");
         }
 
         List<Direccion> recorrido = new ArrayList<>();

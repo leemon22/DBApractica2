@@ -4,6 +4,7 @@ import base.LecturaSensor;
 import base.RespuestaAccion;
 
 import grid.Direccion;
+import grid.MapaConocido;
 import grid.Posicion;
 import grid.SensoresGrid;
 
@@ -14,7 +15,9 @@ import java.util.Set;
 /**
  * Entorno del buscador (rol PRINCIPAL) conectado a DBA Lab. Mantiene en local la posición y la
  * energía tras cada movimiento aplicado para reducir las lecturas por paso de cuatro peticiones a
- * dos (bumpers y movimiento), confirmando siempre la posición oficial al alcanzar el destino.
+ * dos (bumpers y movimiento), confirmando siempre la posición oficial al alcanzar el destino. El
+ * mapa no cambia durante el run: en una celda ya visitada reutiliza los bumpers leídos entonces y
+ * el paso cuesta una sola petición.
  */
 final class EntornoBuscadorDba extends EntornoBuscador {
 
@@ -31,6 +34,9 @@ final class EntornoBuscadorDba extends EntornoBuscador {
     private int energiaRestante = Integer.MAX_VALUE;
     private boolean sincronizado;
     private boolean posicionOficialConfirmada;
+
+    // Bumpers ya leídos en este run, por celda
+    private final MapaConocido bumpersLeidos = new MapaConocido();
 
     /** Constructor simplificado que asume sensor de energía disponible. */
     EntornoBuscadorDba(ClienteRescate cliente, int tipo) {
@@ -54,6 +60,7 @@ final class EntornoBuscadorDba extends EntornoBuscador {
         this.posicionActual = null;
         this.modoEnergia = "UNLIMITED";
         this.energiaRestante = Integer.MAX_VALUE;
+        this.bumpersLeidos.olvidar();
         estadoActual = cliente.consultarEstado(runId);
         visualizador.mostrarInicio(runId, estadoActual);
     }
@@ -88,8 +95,9 @@ final class EntornoBuscadorDba extends EntornoBuscador {
                 sincronizado = true;
             }
         } else {
-            // Paso intermedio: basta con consultar los muros adyacentes
-            bloqueadas = leerBumpers();
+            // Paso intermedio: basta con los muros adyacentes, y si la celda ya se visitó, ni eso
+            bloqueadas = bumpersLeidos.bumpersConocidos(posicionActual).orElse(null);
+            if (bloqueadas == null) bloqueadas = leerBumpers();
         }
 
         SensoresGrid sensores =
@@ -144,6 +152,7 @@ final class EntornoBuscadorDba extends EntornoBuscador {
         for (Direccion d : Direccion.values()) {
             if (muros.getBoolean(MOVIMIENTOS[d.ordinal()])) bloqueadas.add(d);
         }
+        bumpersLeidos.registrar(posicionActual, bloqueadas);
         return bloqueadas;
     }
 
