@@ -1,0 +1,51 @@
+@startuml
+title Misión de rescate: protocolo entre agentes
+participant "DBA Lab" as D
+participant "Santa" as S
+participant "Buscador" as B
+participant "Elfo" as E
+participant "Rudolph" as R
+== 1. Voluntariado · FIPA Contract Net ==
+S -> B : CFP\nHyvää joulua Looking for a volunteer. Nähdään pian
+B -> E : REQUEST\nHyvää joulua Looking for a volunteer. Nähdään pian
+E -> B : INFORM\nBro Looking for a volunteer. En Plan
+B -> E : REQUEST\nBro I volunteer. En Plan
+E -> B : INFORM\nRakas Joulupukki I volunteer. Kiitos
+B -> S : PROPOSE\nRakas Joulupukki I volunteer. Kiitos
+S --> D : HTTP\ncrear run + grid.rescue.validate
+alt candidato aceptado (run ACTIVE)
+S -> B : ACCEPT_PROPOSAL\nHyvää joulua Accepted runId=123. Nähdään pian
+B -> E : REQUEST\nHyvää joulua Accepted runId=123. Nähdään pian
+E -> B : INFORM\nBro Accepted runId=123. En Plan
+else rechazado: si retry=true, nuevo CFP y nuevo run; si no, fin
+S -> B : REJECT_PROPOSAL\nHyvää joulua Rejected reason=… retry=true. Nähdään pian
+B -> E : REQUEST\nHyvää joulua Rejected reason=… retry=true. Nähdään pian
+E -> B : INFORM\nBro Rejected reason=… retry=true. En Plan
+end
+== 2. Destinos · FIPA Request (sin traducción) ==
+B -> R : REQUEST\nrunId=123
+R -> B : AGREE\nrunId=123
+R --> D : HTTP\nnext-objective FIRST + leer objetivo
+R -> B : INFORM\nkind=REINDEER id=1 x=4 y=7
+loop para cada reno, k = 1..8
+B --> D : HTTP\nsensores y movimientos hasta llegar
+B -> R : INFORM\narrived id=k
+R --> D : HTTP\nnext-objective CONFIRM k + leer objetivo
+alt recogida confirmada
+R -> B : INFORM\nkind=REINDEER|CABIN id=… x=… y=…
+else error de DBA Lab: el buscador envía FAILURE a Santa (vía elfo) y fin
+R -> B : FAILURE\nmotivo
+end
+end
+== 3. Entrega · cierra el Contract Net ==
+B --> D : HTTP\nmovimientos hasta la cabaña
+B -> E : REQUEST\nBro All reindeer delivered runId=123. En Plan
+E -> B : INFORM\nRakas Joulupukki All reindeer delivered runId=123. Kiitos
+B -> S : INFORM\nRakas Joulupukki All reindeer delivered runId=123. Kiitos
+S --> D : HTTP\ngrid.rescue.deliver
+alt SUCCEEDED / RESCUE_DELIVERED
+S -> B : INFORM\nHoHoHo!
+else en otro caso
+S -> B : FAILURE\nHyvää joulua Not delivered reason=…. Nähdään pian
+end
+@enduml

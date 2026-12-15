@@ -78,6 +78,8 @@ public final class InfraestructuraPrueba {
                     } else if (ruta.endsWith("/runs/sin-json")) {
                         estado = 503;
                         respuesta = "Servicio no disponible";
+                    } else if (ruta.endsWith("/runs/raiz")) {
+                        respuesta = "{\"runId\":7,\"runStatus\":\"ACTIVE\"}";
                     } else if (ruta.endsWith("/runs/sin-control")) {
                         respuesta = "{}";
                     } else if (ruta.endsWith("/close")) {
@@ -99,7 +101,6 @@ public final class InfraestructuraPrueba {
                     new ClienteHttpDba(
                             "http://127.0.0.1:" + servidor.getAddress().getPort() + "/api/v1/",
                             " ficticio ");
-            cliente.setTiempoEsperaMs(0);
             List<InfoReto> retos = cliente.getRetos();
             exigir(
                     retos.size() == 2 && retos.get(0).contieneSensor("grid.position"),
@@ -107,6 +108,7 @@ public final class InfraestructuraPrueba {
             exigir(retos.get(0).contieneAccion("grid.move.east"), "Acciones anunciadas");
             exigir(retos.get(1).sensorCodes().isEmpty(), "Capacidades opcionales");
             exigir(cliente.iniciarRun(2).runId().equals("7"), "Inicio");
+            exigir(cliente.consultarEstado("raiz").isActivo(), "Estado sin envolver");
 
             LecturaSensor lectura = cliente.consultarSensor("7", "prueba");
             exigir(lectura.getInt("x") == 2 && lectura.getDouble("celsius") == 21.5, "Números");
@@ -143,7 +145,7 @@ public final class InfraestructuraPrueba {
             exigir(
                     peticiones.contains("POST /api/v1/runs/7/perceptions/prueba "),
                     "Lectura sin cuerpo");
-            exigir(peticiones.size() == 9, "Se han repetido peticiones");
+            exigir(peticiones.size() == 10, "Se han repetido peticiones");
         } finally {
             servidor.stop(0);
         }

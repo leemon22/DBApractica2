@@ -176,7 +176,7 @@ classDiagram
 ```
 
 - **Contratos `Sensor` y `Accion`:** tipan fuertemente `Entorno<S, A>`, `Politica<S, A>`, `Agente<S, A>` y `BucleAgentico<S, A>` sin necesidad de casts inseguros ni supresión de advertencias.
-- **Protección contra saturación y protocolo HTTP:** `ClienteHttpDba` incluye un retardo configurable entre peticiones (50 ms por defecto) para respetar la concurrencia del laboratorio compartido, timeout de petición de 15 segundos y cabecera `Content-Type` solo en peticiones con cuerpo.
+- **Protección contra saturación y protocolo HTTP:** `BucleAgentico` incluye un retardo configurable entre ciclos (50 ms por defecto) para respetar la concurrencia del laboratorio compartido. `ClienteHttpDba` aplica un timeout de petición de 15 segundos y cabecera `Content-Type` solo en peticiones con cuerpo.
 - **Ciclo de vida y cierre:** `Agente` es abstracto y coordina `iniciar()` (que devuelve `ComponentesAgente`), `entorno.iniciarRun()` y `addBehaviour(bucle)`. En `takeDown()` invoca automáticamente `entorno.cerrarRun()` para no dejar runs zombie bloqueando el token del alumno.
 
 ---
@@ -445,7 +445,7 @@ En modo gráfico, `terminarEjecucion()` centraliza el cierre del run y la notifi
 
 `base` contiene los contratos y el ciclo compartido. `Agente` crea los componentes e inicia el run; `BucleAgentico` ejecuta percepción, decisión y acción. Su implementación comprueba la actividad antes y después de cada paso. Termostato la utiliza directamente; Grid especializa la comprobación de llegada y el tratamiento de las paradas de navegación.
 
-`Entorno` descubre y selecciona retos compatibles. Los entornos concretos validan capacidades y traducen sensores y acciones. `ClienteHttpDba` reúne cabeceras, retardo, envío y validación de respuestas: un fallo se comunica al llamador, sin repetir automáticamente una petición con efectos. Cada entorno carga la configuración una vez; el archivo tiene prioridad sobre las variables de entorno.
+`Entorno` descubre y selecciona retos compatibles. Los entornos concretos validan capacidades y traducen sensores y acciones. `ClienteHttpDba` reúne cabeceras, envío y validación de respuestas: un fallo se comunica al llamador, sin repetir automáticamente una petición con efectos. Cada entorno carga la configuración una vez; el archivo tiene prioridad sobre las variables de entorno.
 
 La política inicial V1 se conserva en `test/grid` para compararla con V2, la única política de navegación en `src`. La limpieza mantiene sus diferencias: el orden cardinal de V1, el eje dominante y la inercia de V2, las condiciones de salida del muro y la memoria de ciclos. En V1 el cambio de mano se limita a una vez por ejecución; en V2 se restablece al iniciar o abandonar un rodeo. Esta revisión conserva ese comportamiento.
 

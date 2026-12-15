@@ -21,9 +21,13 @@
         <prueba-local clase="base.InfraestructuraPrueba"/>
         <prueba-local clase="termostato.TermostatoPrueba"/>
         <prueba-local clase="grid.PoliticaGridPrueba"/>
+        <prueba-local clase="grid.PoliticaGridMemoriaPrueba"/>
         <prueba-local clase="grid.VisualizadorGridCliPrueba"/>
         <prueba-local clase="grid.control.ControladorGridPrueba"/>
         <prueba-local clase="grid.vista.MapaExploradoPrueba"/>
+        <prueba-local clase="rescate.ProtocoloRescatePrueba"/>
+        <prueba-local clase="rescate.RecuperacionPrueba"/>
+        <prueba-local clase="rescate.EntornoBuscadorDbaPrueba"/>
 
         <!-- JADE se ejecuta aislado: la prueba crea una configuración ficticia. -->
         <tempfile property="prueba.jade.dir" destdir="${java.io.tmpdir}" prefix="dba-jade-"/>

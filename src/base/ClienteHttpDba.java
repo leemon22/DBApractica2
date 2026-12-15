@@ -19,19 +19,15 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Comunicación con DBA Lab: autenticación, retardo y traducción de JSON a datos Java. Las
+ * Comunicación con DBA Lab: autenticación y traducción de JSON a datos Java. Las
  * peticiones comparten un timeout de 15 s y no se reintentan automáticamente: repetir un POST
  * podría crear otro run o aplicar dos movimientos.
  */
 public class ClienteHttpDba {
 
-    /** Retardo predeterminado de 50 ms entre peticiones consecutivas para proteger el servidor */
-    public static final long DELAY_PREDETERMINADO_MS = 50;
-
     private final HttpClient httpClient;
     private final String baseUrl;
     private final String token;
-    private long tiempoEsperaMs;
 
     /** Constructor por defecto: lee la URL y el token desde "config.properties". */
     public ClienteHttpDba() {
@@ -51,18 +47,7 @@ public class ClienteHttpDba {
         // Normalizamos la URL eliminando posibles barras finales accidentales
         this.baseUrl = baseUrl.replaceAll("/+$", "");
         this.token = token.trim();
-        this.tiempoEsperaMs = DELAY_PREDETERMINADO_MS;
         this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-    }
-
-    /** Pausa antes de cada petición; un valor no positivo desactiva la espera. */
-    public void setTiempoEsperaMs(long tiempoEsperaMs) {
-        this.tiempoEsperaMs = tiempoEsperaMs;
-    }
-
-    /** Retardo configurado en milisegundos. */
-    public long getTiempoEsperaMs() {
-        return tiempoEsperaMs;
     }
 
     /** GET /challenges: devuelve los retos anunciados y sus capacidades, en una lista inmutable. */
@@ -122,19 +107,23 @@ public class ClienteHttpDba {
 
     /** GET /runs/{runId}: consulta el estado sin solicitar sensores ni acciones. */
     public EstadoControl consultarEstado(String runId) throws IOException, InterruptedException {
-        JsonObject respuesta = enviarGet("/runs/" + runId);
-        return parsearControl(respuesta.getAsJsonObject("control"));
+        return controlSinEnvolver(enviarGet("/runs/" + runId));
     }
 
     /** POST sin cuerpo a /runs/{runId}/close: abandona la ejecución. */
     public EstadoControl cerrarRun(String runId) throws IOException, InterruptedException {
         String path = String.format("/runs/%s/close", runId);
-        JsonObject respuesta = enviarPost(path, "");
-        return parsearControl(respuesta.getAsJsonObject("control"));
+        return controlSinEnvolver(enviarPost(path, ""));
+    }
+
+    /** Consultar y cerrar un run devuelven el control sin envolver, al contrario que lo demás. */
+    private EstadoControl controlSinEnvolver(JsonObject respuesta) {
+        return parsearControl(
+                respuesta.has("control") ? respuesta.getAsJsonObject("control") : respuesta);
     }
 
     /** Si falta el bloque de control o su estado no es conocido, se usa UNKNOWN para detenerse. */
-    private EstadoControl parsearControl(JsonObject control) {
+    protected EstadoControl parsearControl(JsonObject control) {
         if (control == null) {
             return new EstadoControl(null, EstadoControl.RunStatus.UNKNOWN, null);
         }
@@ -144,7 +133,7 @@ public class ClienteHttpDba {
                 leerTexto(control, "reasonCode"));
     }
 
-    private String leerTexto(JsonObject objeto, String campo) {
+    protected String leerTexto(JsonObject objeto, String campo) {
         JsonElement valor = objeto.get(campo);
         return valor == null || valor.isJsonNull() ? null : valor.getAsString();
     }
@@ -160,7 +149,7 @@ public class ClienteHttpDba {
     }
 
     /** Convierte los valores JSON a datos Java. Omite null para admitir mapas inmutables. */
-    private Map<String, Object> parsearMapa(JsonObject json) {
+    protected Map<String, Object> parsearMapa(JsonObject json) {
         Map<String, Object> mapa = new HashMap<>();
         if (json == null) {
             return mapa;
@@ -183,15 +172,8 @@ public class ClienteHttpDba {
         return primitivo.getAsString();
     }
 
-    /** Evita saturar el servidor compartido del laboratorio. */
-    private void esperarEntrePeticiones() throws InterruptedException {
-        if (tiempoEsperaMs > 0) {
-            Thread.sleep(tiempoEsperaMs);
-        }
-    }
-
     /** Prepara un GET autenticado; enviar() se encarga de ejecutarlo y validar la respuesta. */
-    private JsonObject enviarGet(String path) throws IOException, InterruptedException {
+    protected JsonObject enviarGet(String path) throws IOException, InterruptedException {
         return enviar(crearPeticion(path).GET().build(), path);
     }
 
@@ -204,10 +186,9 @@ public class ClienteHttpDba {
                 .timeout(Duration.ofSeconds(15));
     }
 
-    /** Aplica el mismo retardo y validación a cada petición, sin reintentos automáticos. */
+    /** Aplica la misma validación a cada petición, sin reintentos automáticos. */
     private JsonObject enviar(HttpRequest peticion, String path)
             throws IOException, InterruptedException {
-        esperarEntrePeticiones();
         HttpResponse<String> respuesta =
                 httpClient.send(peticion, HttpResponse.BodyHandlers.ofString());
         validarRespuesta(respuesta, path);
@@ -215,7 +196,7 @@ public class ClienteHttpDba {
     }
 
     /** Solo añade Content-Type si hay JSON; las lecturas y el cierre usan POST sin cuerpo. */
-    private JsonObject enviarPost(String path, String jsonBody)
+    protected JsonObject enviarPost(String path, String jsonBody)
             throws IOException, InterruptedException {
         HttpRequest.Builder builder = crearPeticion(path);
 
@@ -246,7 +227,8 @@ public class ClienteHttpDba {
             } catch (Exception ignored) {
                 // Si no es un JSON estructurado con code/message, se mantiene el cuerpo original
             }
-            throw new IllegalStateException(
+            throw new ErrorHttp(
+                    respuesta.statusCode(),
                     "Error HTTP " + respuesta.statusCode() + " en " + path + " -> " + detalle);
         }
     }
