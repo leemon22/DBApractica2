@@ -5,9 +5,13 @@ import jade.core.behaviours.CyclicBehaviour;
 import jade.lang.acl.ACLMessage;
 import jade.lang.acl.MessageTemplate;
 
-/** Traduce lo que le pide el buscador. No se conecta a DBA Lab. */
+/**
+ * Traduce lo que le pide el buscador, en cualquiera de los dos sentidos. Atiende peticiones sin fin,
+ * hasta que se cierra JADE. No se conecta a DBA Lab.
+ */
 public class AgenteElfo extends Agent {
 
+    /** Registra un comportamiento cíclico que espera un REQUEST y lo atiende. */
     @Override
     protected void setup() {
         addBehaviour(
@@ -19,6 +23,7 @@ public class AgenteElfo extends Agent {
                 });
     }
 
+    /** Responde INFORM con la traducción, o NOT_UNDERSTOOD si el texto no tiene un formato válido. */
     private void atender(ACLMessage peticion) {
         Idioma.traducir(peticion.getContent())
                 .ifPresentOrElse(

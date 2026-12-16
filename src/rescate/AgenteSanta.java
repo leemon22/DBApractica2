@@ -11,6 +11,9 @@ import jade.lang.acl.ACLMessage;
 /**
  * Inicia el Contract Net: busca voluntario, crea y valida el run, y al final comprueba la entrega.
  * Es el dueño del run, así que es quien lo cierra si la misión se abandona.
+ *
+ * <p>Su único comportamiento es una máquina de estados: cada llamada a {@code action()} ejecuta el
+ * método del estado actual, que decide el estado siguiente.
  */
 public class AgenteSanta extends Agent {
 
@@ -25,6 +28,7 @@ public class AgenteSanta extends Agent {
     // Adaptador del laboratorio y reto asignado (se crean en setup si arranca con JADE)
     private LaboratorioSanta lab;
     private long retoId;
+    // Run en curso, y si hay que cerrarlo en caso de abandonar
     private String runId;
     private boolean runAbierto;
 
@@ -63,6 +67,7 @@ public class AgenteSanta extends Agent {
         addBehaviour(new Mision());
     }
 
+    /** Al terminar el agente, cierra el run si ha quedado abierto: solo se permite uno activo. */
     @Override
     protected void takeDown() {
         if (!runAbierto) return;
@@ -73,18 +78,21 @@ public class AgenteSanta extends Agent {
         }
     }
 
+    /** Fases de la misión, en el orden en que se recorren. */
     private enum Estado {
-        BUSCAR_VOLUNTARIO,
-        ESPERAR_PROPUESTA,
-        ESPERAR_ENTREGA,
+        BUSCAR_VOLUNTARIO, // toca enviar un CFP
+        ESPERAR_PROPUESTA, // CFP enviado: falta la respuesta del buscador
+        ESPERAR_ENTREGA, // buscador aceptado: está recorriendo el mapa
         FIN
     }
 
+    /** Protocolo completo de Santa con el buscador. */
     private final class Mision extends SimpleBehaviour {
         private Estado estado = Estado.BUSCAR_VOLUNTARIO;
         private String conversacion;
         private int intento;
 
+        /** Ejecuta el estado actual. */
         @Override
         public void action() {
             try {
@@ -100,6 +108,7 @@ public class AgenteSanta extends Agent {
             }
         }
 
+        /** Abre una conversación nueva con un CFP. Cada intento usa su propia conversación. */
         private void buscarVoluntario() {
             intento++;
             conversacion = Conversacion.nuevoId("mision");
@@ -113,6 +122,7 @@ public class AgenteSanta extends Agent {
             estado = Estado.ESPERAR_PROPUESTA;
         }
 
+        /** Con el PROPOSE del buscador, crea el run, valida la candidatura y comunica la decisión. */
         private void esperarPropuesta() throws ErrorProtocolo {
             ACLMessage propuesta =
                     Conversacion.esperar(
@@ -136,6 +146,7 @@ public class AgenteSanta extends Agent {
             }
         }
 
+        /** Crea el run y hace el sorteo de DBA Lab. Si lo supera, el run queda activo. */
         private EstadoControl validarCandidato() throws Exception {
             runId = lab.crearRun(retoId).runId();
             runAbierto = true;
@@ -144,6 +155,7 @@ public class AgenteSanta extends Agent {
             return control;
         }
 
+        /** ACCEPT_PROPOSAL con el runId que usarán el buscador y Rudolph. */
         private void aceptar(ACLMessage propuesta) {
             Conversacion.responder(
                     myAgent,
@@ -153,7 +165,7 @@ public class AgenteSanta extends Agent {
             estado = Estado.ESPERAR_ENTREGA;
         }
 
-        /** Solo el sorteo merece otro intento; un error del laboratorio no. */
+        /** REJECT_PROPOSAL. Solo el sorteo merece otro intento; un error del laboratorio no. */
         private void rechazar(ACLMessage propuesta, String motivo) {
             boolean reintentar = RECHAZADO.equals(motivo) && intento < MAX_INTENTOS;
             Conversacion.responder(
@@ -181,6 +193,7 @@ public class AgenteSanta extends Agent {
             comprobarEntrega(aviso);
         }
 
+        /** Pide a DBA Lab que compruebe la entrega y responde HoHoHo! o FAILURE. */
         private void comprobarEntrega(ACLMessage aviso) {
             boolean entregado = false;
             String motivo;
@@ -220,6 +233,7 @@ public class AgenteSanta extends Agent {
             return estado == Estado.FIN;
         }
 
+        /** Al acabar el protocolo, el agente termina. */
         @Override
         public int onEnd() {
             doDelete();

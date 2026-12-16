@@ -18,6 +18,9 @@
  *   <li>{@link grid.PoliticaGridV2}: Política reactiva optimizada (activa en AgenteGrid) con
  *       navegación por eje dominante, inercia direccional, despegue coherente por lado libre y
  *       detección de ciclos.
+ *   <li>{@link grid.PoliticaGridMemoria}: Política de la práctica 3: planifica con A* sobre lo que
+ *       el agente ha percibido y corrige el plan al descubrir un muro.
+ *   <li>{@link grid.MapaConocido}: Celdas visitadas y bloqueadas que recuerda esa política.
  *   <li>{@link grid.Direccion}: Direcciones cardinales (NORTE, ESTE, SUR, OESTE) y acciones de
  *       movimiento.
  *   <li>{@link grid.Posicion}: Coordenadas (x, y) inmutables y cálculo de heurística de distancia

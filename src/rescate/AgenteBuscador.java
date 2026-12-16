@@ -14,6 +14,9 @@ import jade.lang.acl.ACLMessage;
 /**
  * Se ofrece a Santa, pide los destinos a Rudolph, navega y declara la entrega. Todo lo que cruza
  * con Santa pasa antes por el elfo. No toca DBA Lab hasta que Santa le da el runId.
+ *
+ * <p>Su único comportamiento es una máquina de estados: cada llamada a {@code action()} ejecuta el
+ * método del estado actual, que hace una sola cosa y decide el estado siguiente.
  */
 public class AgenteBuscador extends Agent {
 
@@ -48,28 +51,32 @@ public class AgenteBuscador extends Agent {
         addBehaviour(new Protocolo());
     }
 
+    /** Fases de la misión, en el orden en que se recorren. */
     private enum Estado {
-        ESPERAR_CFP,
-        ESPERAR_DECISION,
-        PEDIR_DESTINO,
-        ESPERAR_DESTINO,
-        NAVEGAR,
-        AVISAR_LLEGADA,
-        ESPERAR_DESPEDIDA,
+        ESPERAR_CFP, // Santa todavía no ha pedido voluntarios
+        ESPERAR_DECISION, // se ha ofrecido y Santa está validando la candidatura
+        PEDIR_DESTINO, // aceptado: toca dar el runId a Rudolph
+        ESPERAR_DESTINO, // Rudolph está consultando el siguiente destino
+        NAVEGAR, // en camino: un movimiento por cada action()
+        AVISAR_LLEGADA, // ha llegado a un reno o a la cabaña
+        ESPERAR_DESPEDIDA, // entrega declarada: falta el HoHoHo!
         FIN
     }
 
+    /** Protocolo completo del buscador con Santa, el elfo y Rudolph. */
     private final class Protocolo extends SimpleBehaviour {
         private Estado estado = Estado.ESPERAR_CFP;
+        // Últimos mensajes recibidos: se responde a ellos con createReply
         private ACLMessage ultimoDeSanta;
         private ACLMessage ultimoDeRudolph;
         private boolean comprometido; // Santa ha aceptado y espera noticias
         private String runId;
         private String conversacionDestinos;
         private Objetivo objetivo;
-        // Navegación con memoria del mapa: lo percibido en un tramo sirve para los siguientes
-        private final PoliticaGridMemoria politica = new PoliticaGridMemoria();
+        // Comparte el mapa con el entorno: la política anota y el entorno evita releer bumpers
+        private final PoliticaGridMemoria politica = new PoliticaGridMemoria(entorno.getMapa());
 
+        /** Ejecuta el estado actual. Cualquier error termina la misión avisando a Santa. */
         @Override
         public void action() {
             try {
@@ -88,6 +95,7 @@ public class AgenteBuscador extends Agent {
             }
         }
 
+        /** CFP de Santa: lo entiende con ayuda del elfo y se ofrece con PROPOSE. */
         private void esperarCfp() throws ErrorProtocolo {
             ultimoDeSanta =
                     Conversacion.esperar(
@@ -100,6 +108,10 @@ public class AgenteBuscador extends Agent {
             estado = Estado.ESPERAR_DECISION;
         }
 
+        /**
+         * ACCEPT_PROPOSAL: se une al run que indica Santa. REJECT_PROPOSAL: espera otro CFP si
+         * Santa va a repetir el intento; si no, termina.
+         */
         private void esperarDecision() throws Exception {
             ultimoDeSanta =
                     Conversacion.esperar(
@@ -120,10 +132,10 @@ public class AgenteBuscador extends Agent {
                     Conversacion.leerRunId(decision)
                             .orElseThrow(() -> new ErrorProtocolo("Falta el runId: " + decision));
             entorno.unirse(runId);
-            politica.olvidarMapa(); // otro run: lo aprendido antes no se da por bueno
             estado = Estado.PEDIR_DESTINO;
         }
 
+        /** REQUEST a Rudolph con el runId; Rudolph se compromete con AGREE o se niega con REFUSE. */
         private void pedirDestino() throws ErrorProtocolo {
             conversacionDestinos = Conversacion.nuevoId("destinos");
             Conversacion.iniciar(
@@ -145,6 +157,7 @@ public class AgenteBuscador extends Agent {
             estado = Estado.ESPERAR_DESTINO;
         }
 
+        /** INFORM de Rudolph con el siguiente reno o la cabaña. */
         private void esperarDestino() throws ErrorProtocolo {
             ultimoDeRudolph =
                     Conversacion.esperar(
@@ -157,28 +170,37 @@ public class AgenteBuscador extends Agent {
                 throw new ErrorProtocolo("Rudolph: " + ultimoDeRudolph.getContent());
             objetivo = Objetivo.deContenido(ultimoDeRudolph.getContent());
             entorno.fijarObjetivo(objetivo.posicion());
-            politica.reiniciar(); // descarta el plan anterior, conserva el mapa conocido
+            politica.reiniciar(); // otro destino: el plan anterior no sirve, el mapa sí
             estado = Estado.NAVEGAR;
         }
 
         /**
-         * Ejecuta un único ciclo percepción-decisión-acción hacia el destino actual. Cuando los
-         * sensores confirman la llegada oficial, pasa a avisar a Rudolph o a Santa.
+         * Bucle agéntico: cada llamada es un ciclo de percibir, decidir y actuar, con una pausa al
+         * final para no saturar DBA Lab. Termina cuando los sensores confirman la llegada.
          */
         private void navegarPaso() throws Exception {
             if (!entorno.isActivo()) throw new ErrorProtocolo("El run ya no está activo");
+
+            // 1. Percibir
             SensoresGrid sensores = entorno.leerSensores();
             if (!entorno.isActivo()) throw new ErrorProtocolo("El run ya no está activo");
             if (sensores.enObjetivo()) {
                 estado = Estado.AVISAR_LLEGADA;
                 return;
             }
+
+            // 2. Decidir
             Direccion accion = politica.aplicar(sensores);
+
+            // 3. Actuar
             entorno.ejecutarAccion(accion);
             if (!entorno.isActivo()) throw new ErrorProtocolo("El run ya no está activo");
+
+            // 4. Esperar
             if (delayMs > 0) Thread.sleep(delayMs);
         }
 
+        /** En un reno avisa a Rudolph, que dará otro destino; en la cabaña, a Santa. */
         private void avisarLlegada() throws ErrorProtocolo {
             if (objetivo.tipo() == Objetivo.Tipo.REINDEER) {
                 Conversacion.responder(
@@ -195,6 +217,7 @@ public class AgenteBuscador extends Agent {
             }
         }
 
+        /** Santa confirma la entrega con HoHoHo! o comunica el fallo. */
         private void esperarDespedida() throws ErrorProtocolo {
             ACLMessage despedida =
                     Conversacion.esperar(
@@ -226,6 +249,7 @@ public class AgenteBuscador extends Agent {
             }
         }
 
+        /** Traduce el texto con el elfo y responde a Santa en su misma conversación. */
         private void responderASanta(int performativa, String cuerpo) throws ErrorProtocolo {
             Conversacion.responder(
                     myAgent, ultimoDeSanta, performativa, traductor.paraSanta(cuerpo));
@@ -236,6 +260,7 @@ public class AgenteBuscador extends Agent {
             return estado == Estado.FIN;
         }
 
+        /** Al acabar el protocolo, el agente termina. */
         @Override
         public int onEnd() {
             doDelete();

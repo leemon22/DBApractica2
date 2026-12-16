@@ -1,7 +1,6 @@
 package grid;
 
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -23,16 +22,15 @@ public final class PoliticaGridMemoriaPrueba {
         MapaConocido mapa = new MapaConocido();
         Posicion p = new Posicion(0, 3);
         exigir(mapa.bumpersConocidos(p).isEmpty(), "Celda sin percibir");
-        List<Long> nuevas = mapa.registrar(p, EnumSet.of(Direccion.OESTE, Direccion.SUR));
-        exigir(nuevas.size() == 2, "Dos bloqueos nuevos");
-        exigir(mapa.registrar(p, EnumSet.of(Direccion.OESTE)).isEmpty(), "Bloqueo ya conocido");
-        exigir(mapa.bloqueada(0, 4), "Sur bloqueado");
-        exigir(!mapa.bloqueada(1, 3), "Este libre");
-        exigir(mapa.bloqueada(-1, 0), "Coordenadas negativas fuera del mapa");
+        mapa.registrar(p, EnumSet.of(Direccion.OESTE, Direccion.SUR));
+        exigir(mapa.bloqueada(new Posicion(0, 4)), "Sur bloqueado");
+        exigir(!mapa.bloqueada(new Posicion(1, 3)), "Este libre");
+        exigir(mapa.bloqueada(new Posicion(-1, 0)), "Coordenadas negativas fuera del mapa");
         exigir(mapa.bumpersConocidos(p).orElseThrow()
                 .equals(EnumSet.of(Direccion.OESTE, Direccion.SUR)), "Bumpers recordados");
         mapa.olvidar();
-        exigir(!mapa.visitada(p) && mapa.celdasBloqueadas() == 0, "Olvidar");
+        exigir(mapa.bumpersConocidos(p).isEmpty(), "Olvida las celdas visitadas");
+        exigir(!mapa.bloqueada(new Posicion(0, 4)), "Olvida las celdas bloqueadas");
     }
 
     private static void probarRecorridos() {

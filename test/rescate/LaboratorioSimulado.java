@@ -155,6 +155,7 @@ final class LaboratorioSimulado implements LaboratorioSanta, LaboratorioRudolph 
         public void unirse(String id) {
             synchronized (LaboratorioSimulado.this) {
                 runId = id;
+                mapa.olvidar();
                 estadoActual = control();
             }
         }

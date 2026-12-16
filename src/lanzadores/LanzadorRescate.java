@@ -116,11 +116,12 @@ public class LanzadorRescate {
         return agente;
     }
 
+    /** Secuencia que crea los agentes en el contenedor y espera a que terminen. */
     private interface ArranqueContenedor {
         void iniciar(AgentContainer contenedor) throws Exception;
     }
 
-    /** getState() lanza StaleProxyException cuando el agente ya no existe. */
+    /** Espera a que el agente termine: getState() lanza StaleProxyException cuando el agente ya no existe. */
     private static void esperarFin(AgentController agente) throws InterruptedException {
         try {
             while (true) {

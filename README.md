@@ -1,32 +1,35 @@
-# DBA · Práctica 2 — Percepción y acción en entornos virtuales
+# DBA · Prácticas 2 y 3 — Agentes que perciben, actúan y se comunican
 
 Diseño Basado en Agentes (UGR) · Curso 2026/2027
 
 Agentes JADE que interactúan con **DBA Lab**, el laboratorio remoto que mantiene el estado oficial de cada entorno. El agente percibe mediante sensores, decide con una política y solicita acciones; el laboratorio valida cada acción y determina el resultado del *run*.
 
-La práctica tiene dos bloques evaluados por separado:
+El proyecto reúne los dos bloques de la práctica 2 y la práctica 3:
 
 | Bloque | Objetivo | Estado |
 |---|---|---|
 | [Parte 1: Termostato](#parte-1-termostato) | Mantener la temperatura dentro de los límites hasta que DBA Lab confirme `SUCCEEDED`. | Resuelto y defendido |
 | [Parte 2: Grid](#parte-2-grid) | Llegar al objetivo en una cuadrícula sin colisionar y antes de agotar la energía. | 19 de 19 retos resueltos con `PoliticaGridV2` |
+| [Parte 3: Rescate](#parte-3-rescate) | Coordinar cuatro agentes con mensajes FIPA ACL para recoger a ocho renos y llevarlos a la cabaña. | M1, M2 y M3 resueltos |
 
-**Entrega del código: miércoles 25/11/2026.**
+**Entregas del código:** práctica 2, miércoles 25/11/2026; práctica 3, miércoles 16/12/2026.
 
 ---
 
 ## Estructura del repositorio
 
-Un único proyecto NetBeans (Ant). Cada bloque es un paquete propio y ambos reutilizan el paquete común `base`.
+Un único proyecto NetBeans (Ant). Cada bloque es un paquete propio y todos reutilizan el paquete común `base`.
 
 ```text
 DBApractica2/
 ├── src/
-│   ├── base/          # Común a ambos bloques: agente, bucle, cliente HTTP, configuración, interfaces
+│   ├── base/          # Común a todos: agente, bucle, cliente HTTP, configuración, interfaces
 │   ├── termostato/    # Parte 1
-│   ├── grid/          # Parte 2
+│   ├── grid/          # Parte 2, y la navegación de la parte 3
+│   ├── rescate/       # Parte 3: agentes, protocolo y conexión con DBA Lab
 │   └── lanzadores/    # Puntos de entrada (un main por bloque)
 ├── test/              # Pruebas locales, sin VPN ni token
+├── docs/              # Memoria, protocolo y diagrama de secuencia de la parte 3
 ├── lib/               # jade.jar y gson-2.15.0.jar (no se versiona)
 ├── config.properties  # URL y token personal (no se versiona)
 ├── build.xml          # Ant / NetBeans
@@ -74,6 +77,7 @@ La URL **debe terminar en `/api/v1`**: `ClienteHttpDba` le concatena directament
 |---|---|
 | Termostato | `lanzadores.LanzadorTermostato` (clase principal del proyecto) |
 | Grid | `lanzadores.LanzadorGrid` |
+| Rescate | `lanzadores.LanzadorRescate`, con el reto como argumento: 20, 21 o 22 |
 
 Se inicia el agente y las percepciones y acciones se muestran por consola (el termostato abre además la interfaz de JADE, RMA). En Grid, el reto se elige en un menú por consola; para lanzarlo sin menú, se indica su ID con `DBA_CHALLENGE_ID` en `config.properties` o como variable de entorno (`DBA_CHALLENGE_ID=13 make grid`). Con `make termostato` y `make grid` se compila y ejecuta cada bloque.
 
@@ -301,13 +305,13 @@ Las dos pruebas de las políticas solo necesitan el JDK (sin JADE, VPN ni runs).
 ```bash
 clases_grid=$(mktemp -d)
 javac -d "$clases_grid" src/base/{Accion,Sensor,Politica}.java \
-  src/grid/{Direccion,Posicion,SensoresGrid,PoliticaGridV2}.java \
+  src/grid/{Direccion,Posicion,SensoresGrid,PoliticaGridV2,MapaConocido,PoliticaGridMemoria}.java \
   test/grid/{PoliticaGrid,PoliticaGridPrueba,BancoMapasGrid}.java
 java -cp "$clases_grid" grid.PoliticaGridPrueba     # casos sintéticos de V1 y V2
-java -cp "$clases_grid" grid.BancoMapasGrid         # banco completo, menos de 1 segundo
+java -cp "$clases_grid" grid.BancoMapasGrid         # banco completo
 ```
 
-`BancoMapasGrid` ejecuta la V1 y la V2 sobre los mismos casos:
+`BancoMapasGrid` ejecuta la V1, la V2 y la política con memoria de la parte 3 sobre los mismos casos:
 - Los 7 mapas de la primera tanda (transcritos de `Pr2.pdf`), con todas las combinaciones de inicio y objetivo en celdas libres: 59.290 casos.
 - 300 mapas aleatorios de obstáculos sueltos y 300 de muros largos, de hasta 20 × 20.
 
@@ -382,21 +386,43 @@ Runs fallidos que sirvieron para comparar las políticas:
 
 ---
 
+## Parte 3: Rescate
+
+Cuatro agentes JADE se coordinan con mensajes FIPA ACL: Santa, el buscador, Rudolph y el elfo traductor. La explicación completa está en:
+
+- [docs/memoria.md](docs/memoria.md): decisiones de comunicación, navegación y resultados.
+- [docs/protocolo.md](docs/protocolo.md): conversaciones y tratamiento de errores, con el diagrama de secuencia.
+
+| Pieza | Clases |
+|---|---|
+| Agentes | `AgenteSanta`, `AgenteBuscador`, `AgenteRudolph`, `AgenteElfo` |
+| Comunicación | `Conversacion`, `Idioma`, `Traductor`, `Objetivo` |
+| Conexión con DBA Lab | `ClienteRescate`, `LaboratorioDba`, `EntornoBuscadorDba` |
+| Navegación (paquete `grid`) | `PoliticaGridMemoria`, `MapaConocido` |
+
+```bash
+make rescate-simulado      # misión completa contra un DBA Lab en memoria, sin VPN ni token
+make rescate MAPA=20       # misión real: 20 (M1), 21 (M2) o 22 (M3)
+make banco-rescate         # compara la navegación de las partes 2 y 3 en mapas grandes
+```
+
+`LanzadorRescate` termina con código 0 solo si DBA Lab confirma la entrega. El M3 dura unas 3 horas: hace falta el equipo enchufado y sin suspender, la VPN conectada y ningún otro run abierto con el mismo token.
+
+| Mapa | Run | Estado final | Movimientos |
+|---|---|---|---|
+| M1 (reto 20) | 5275 | `SUCCEEDED` / `RESCUE_DELIVERED` | entre 300 y 400 |
+| M2 (reto 21) | 5276 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 4.750 |
+| M3 (reto 22) | 5029 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 48.750 |
+
+---
+
 ## Estado del proyecto
 
-- [x] Paquete `base`
-- [x] Termostato: sensores, acciones, entorno y política
-- [x] Termostato: reto resuelto (runs 368, 382 y 1686) y defendido
-- [x] Extraer a `base` la lógica común de DBA Lab (descubrimiento, validación de capacidades, lectura de `control`, sensores y acciones): clase abstracta `base.Entorno`
-- [ ] Comprobar si JADE se cierra al terminar el agente (el lanzador solo usa `setCloseVM(true)`)
-- [x] Grid: `Direccion`, `Posicion` y `SensoresGrid`
-- [ ] Grid: `EntornoDba` en `base` y `EntornoGrid`
-- [ ] Grid: `SimuladorGrid` con los mapas de la primera tanda
-- [ ] Grid: `PoliticaGrid` y `LanzadorGrid`
-- [ ] Grid: primera tanda resuelta
-- [ ] Grid: segunda tanda resuelta
-- [ ] Entrega del código (18/11/2026)
-- [ ] Vídeo de presentación
+- [x] Paquete `base`, común a las tres partes
+- [x] Termostato resuelto (runs 368, 382 y 1686) y defendido
+- [x] Grid: los 19 retos resueltos con `PoliticaGridV2`
+- [x] Rescate: M1, M2 y M3 resueltos con `PoliticaGridMemoria`
+- [ ] Defensa y vídeo de la práctica 3 (viernes 18/12/2026)
 
 ### Interfaz Swing de Grid
 
@@ -447,7 +473,7 @@ En modo gráfico, `terminarEjecucion()` centraliza el cierre del run y la notifi
 
 `Entorno` descubre y selecciona retos compatibles. Los entornos concretos validan capacidades y traducen sensores y acciones. `ClienteHttpDba` reúne cabeceras, envío y validación de respuestas: un fallo se comunica al llamador, sin repetir automáticamente una petición con efectos. Cada entorno carga la configuración una vez; el archivo tiene prioridad sobre las variables de entorno.
 
-La política inicial V1 se conserva en `test/grid` para compararla con V2, la única política de navegación en `src`. La limpieza mantiene sus diferencias: el orden cardinal de V1, el eje dominante y la inercia de V2, las condiciones de salida del muro y la memoria de ciclos. En V1 el cambio de mano se limita a una vez por ejecución; en V2 se restablece al iniciar o abandonar un rodeo. Esta revisión conserva ese comportamiento.
+La política inicial V1 se conserva en `test/grid` para compararla con V2, la política que usa Grid. La limpieza mantiene sus diferencias: el orden cardinal de V1, el eje dominante y la inercia de V2, las condiciones de salida del muro y la memoria de ciclos. En V1 el cambio de mano se limita a una vez por ejecución; en V2 se restablece al iniciar o abandonar un rodeo. Esta revisión conserva ese comportamiento.
 
 Desde la raíz, con JDK 25 y Ant disponibles:
 
@@ -465,6 +491,8 @@ El objetivo `pruebas-locales` compila y ejecuta:
 - Resumen del recorrido CLI: cuenta movimientos APPLIED, incluidas revisitas y llegada; excluye lecturas y rechazos.
 - Reinicio, cancelación, cierre fallido y salida del controlador de Grid.
 - Memoria y render del mapa Swing, con imágenes en `build/preview-grid/`.
+- Política con memoria: recorridos, memoria entre destinos, energía y destino encerrado.
+- Misión de rescate completa con los cuatro agentes, recuperación ante cortes de red y lecturas del buscador.
 - Arranque y terminación del lanzador y agente JADE reales contra un servidor simulado, en un proceso y directorio temporales.
 
 Estas pruebas usan credenciales ficticias y no acceden a DBA Lab. La comprobación de la ventana interactiva y los 18 mapas oficiales se realiza por separado.

@@ -2,7 +2,10 @@ package rescate;
 
 import java.io.IOException;
 
-/** Operaciones de DBA Lab con el rol RUDOLPH. La implementación real va en la capa de DBA Lab. */
+/**
+ * Operaciones de DBA Lab con el rol RUDOLPH. La implementación real es {@link LaboratorioDba}; las
+ * pruebas usan otra en memoria.
+ */
 public interface LaboratorioRudolph {
 
     /** next-objective FIRST y lectura de grid.rescue.objective. Solo una vez por run. */

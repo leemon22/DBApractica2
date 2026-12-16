@@ -4,20 +4,23 @@ import base.LecturaSensor;
 import base.RespuestaAccion;
 
 import grid.Direccion;
-import grid.MapaConocido;
 import grid.Posicion;
 import grid.SensoresGrid;
 
 import java.io.IOException;
 import java.util.EnumSet;
+import java.util.Optional;
 import java.util.Set;
 
 /**
- * Entorno del buscador (rol PRINCIPAL) conectado a DBA Lab. Mantiene en local la posición y la
- * energía tras cada movimiento aplicado para reducir las lecturas por paso de cuatro peticiones a
- * dos (bumpers y movimiento), confirmando siempre la posición oficial al alcanzar el destino. El
- * mapa no cambia durante el run: en una celda ya visitada reutiliza los bumpers leídos entonces y
- * el paso cuesta una sola petición.
+ * Entorno del buscador (rol PRINCIPAL) conectado a DBA Lab. Casi todo el tiempo de la misión se va
+ * en peticiones HTTP, así que hace las mínimas:
+ *
+ * <ul>
+ *   <li>La posición y la energía se calculan en local tras cada movimiento aplicado.
+ *   <li>Los bumpers solo se leen en celdas nuevas; en las ya visitadas se usan los del mapa.
+ *   <li>La posición oficial se confirma siempre al llegar a un destino.
+ * </ul>
  */
 final class EntornoBuscadorDba extends EntornoBuscador {
 
@@ -28,20 +31,15 @@ final class EntornoBuscadorDba extends EntornoBuscador {
     private final int tipo;
     private final boolean tieneEnergia;
 
-    // Estado local cacheado entre movimientos válidos del mismo run
+    // Copia local del estado del agente en DBA Lab
     private Posicion posicionActual;
     private String modoEnergia = "UNLIMITED";
     private int energiaRestante = Integer.MAX_VALUE;
+
+    // Si la copia local es fiable; deja de serlo al unirse a un run o si falla un movimiento
     private boolean sincronizado;
-    private boolean posicionOficialConfirmada;
-
-    // Bumpers ya leídos en este run, por celda
-    private final MapaConocido bumpersLeidos = new MapaConocido();
-
-    /** Constructor simplificado que asume sensor de energía disponible. */
-    EntornoBuscadorDba(ClienteRescate cliente, int tipo) {
-        this(cliente, tipo, true);
-    }
+    // Si la posición actual la ha dado DBA Lab, y no un cálculo local
+    private boolean posicionConfirmada;
 
     /** Construye el entorno del buscador indicando si el reto expone grid.energy. */
     EntornoBuscadorDba(ClienteRescate cliente, int tipo, boolean tieneEnergia) {
@@ -51,54 +49,30 @@ final class EntornoBuscadorDba extends EntornoBuscador {
         this.tieneEnergia = tieneEnergia;
     }
 
-    /** Se une al run creado por Santa, reinicia la caché local y consulta el estado oficial. */
+    /** Se une al run creado por Santa: olvida lo anterior y consulta el estado oficial. */
     @Override
     public void unirse(String runId) throws IOException, InterruptedException {
         this.runId = runId;
-        this.sincronizado = false;
-        this.posicionOficialConfirmada = false;
-        this.posicionActual = null;
-        this.modoEnergia = "UNLIMITED";
-        this.energiaRestante = Integer.MAX_VALUE;
-        this.bumpersLeidos.olvidar();
+        sincronizado = false;
+        mapa.olvidar();
         estadoActual = cliente.consultarEstado(runId);
         visualizador.mostrarInicio(runId, estadoActual);
     }
 
-    /**
-     * Devuelve los sensores actuales minimizando peticiones HTTP: sincronización completa al
-     * inicio, solo grid.bumpers en pasos intermedios y confirmación oficial al llegar al destino.
-     */
+    /** Devuelve las percepciones del paso actual con las peticiones imprescindibles. */
     @Override
     public SensoresGrid leerSensores() throws IOException, InterruptedException {
-        Set<Direccion> bloqueadas;
         if (!sincronizado) {
-            // Sincronización inicial o recuperación tras rechazo/error
-            posicionActual = leerPosicion();
-            bloqueadas = leerBumpers();
-            actualizarEnergia();
-            sincronizado = true;
-            posicionOficialConfirmada = true;
-        } else if (posicionActual.equals(objetivo)) {
-            // Confirmar la posición oficial en DBA Lab antes de dar por alcanzada la meta
-            if (!posicionOficialConfirmada) {
-                posicionActual = leerPosicion();
-                posicionOficialConfirmada = true;
-            }
-            if (posicionActual.equals(objetivo)) {
-                bloqueadas = EnumSet.noneOf(Direccion.class);
-            } else {
-                // Si hubo desfase con la posición oficial, re-sincronizar bumpers y energía
-                sincronizado = false;
-                bloqueadas = leerBumpers();
-                actualizarEnergia();
-                sincronizado = true;
-            }
-        } else {
-            // Paso intermedio: basta con los muros adyacentes, y si la celda ya se visitó, ni eso
-            bloqueadas = bumpersLeidos.bumpersConocidos(posicionActual).orElse(null);
-            if (bloqueadas == null) bloqueadas = leerBumpers();
+            sincronizar();
+        } else if (posicionActual.equals(objetivo) && !posicionConfirmada) {
+            confirmarLlegada();
         }
+
+        // En el destino no hay que decidir ningún movimiento: no hacen falta los bumpers
+        Set<Direccion> bloqueadas =
+                posicionActual.equals(objetivo)
+                        ? EnumSet.noneOf(Direccion.class)
+                        : obtenerBumpers();
 
         SensoresGrid sensores =
                 new SensoresGrid(
@@ -107,42 +81,50 @@ final class EntornoBuscadorDba extends EntornoBuscador {
         return sensores;
     }
 
-    /** Envía el movimiento cardinal a DBA Lab y actualiza la caché local si fue aplicado. */
+    /** Copia de DBA Lab la posición y la energía oficiales. */
+    private void sincronizar() throws IOException, InterruptedException {
+        leerPosicion();
+        leerEnergia();
+        sincronizado = true;
+    }
+
+    /** Comprueba con DBA Lab que se ha llegado; si la posición no coincide, adopta la oficial. */
+    private void confirmarLlegada() throws IOException, InterruptedException {
+        leerPosicion();
+        if (!posicionActual.equals(objetivo)) leerEnergia();
+    }
+
+    /** Bumpers de la celda actual: los recordados si ya se visitó; si no, los del sensor. */
+    private Set<Direccion> obtenerBumpers() throws IOException, InterruptedException {
+        Optional<Set<Direccion>> recordados = mapa.bumpersConocidos(posicionActual);
+        return recordados.isPresent() ? recordados.get() : leerBumpers();
+    }
+
+    /** Envía el movimiento a DBA Lab y, si se aplica, actualiza la copia local. */
     @Override
     public void ejecutarAccion(Direccion accion) throws IOException, InterruptedException {
-        RespuestaAccion respuesta;
-        try {
-            respuesta =
-                    cliente.actuar(
-                            runId, tipo, "grid.move." + MOVIMIENTOS[accion.ordinal()], null);
-        } catch (IOException | InterruptedException | RuntimeException e) {
-            sincronizado = false;
-            throw e;
-        }
+        // Hasta saber que el movimiento se ha aplicado, la copia local no es fiable
+        sincronizado = false;
+        RespuestaAccion respuesta =
+                cliente.actuar(runId, tipo, "grid.move." + MOVIMIENTOS[accion.ordinal()], null);
         estadoActual = respuesta.control();
         visualizador.mostrarAccion(accion, respuesta.actionStatus(), estadoActual);
-
-        // Si la acción fue rechazada, invalidar la caché para re-sincronizar en la siguiente lectura
         if (!respuesta.isAplicada()) {
-            sincronizado = false;
             throw new IllegalStateException(
                     "Movimiento rechazado: " + respuesta.motivo().orElse("sin motivo"));
         }
-        if (posicionActual != null) {
-            posicionActual = posicionActual.mover(accion);
-        } else {
-            sincronizado = false;
-        }
-        posicionOficialConfirmada = false;
-        if ("FINITE".equals(modoEnergia)) {
-            energiaRestante = Math.max(0, energiaRestante - 1);
-        }
+
+        posicionActual = posicionActual.mover(accion);
+        posicionConfirmada = false;
+        if ("FINITE".equals(modoEnergia)) energiaRestante--; // cada movimiento cuesta 1
+        sincronizado = true;
     }
 
-    /** Lee la posición oficial (x, y) desde el sensor grid.position. */
-    private Posicion leerPosicion() throws IOException, InterruptedException {
-        LecturaSensor pos = leer("grid.position");
-        return new Posicion(pos.getInt("x"), pos.getInt("y"));
+    /** Lee la posición oficial con el sensor grid.position. */
+    private void leerPosicion() throws IOException, InterruptedException {
+        LecturaSensor lectura = leer("grid.position");
+        posicionActual = new Posicion(lectura.getInt("x"), lectura.getInt("y"));
+        posicionConfirmada = true;
     }
 
     /** Lee los muros adyacentes desde grid.bumpers y los traduce a Direccion. */
@@ -152,12 +134,11 @@ final class EntornoBuscadorDba extends EntornoBuscador {
         for (Direccion d : Direccion.values()) {
             if (muros.getBoolean(MOVIMIENTOS[d.ordinal()])) bloqueadas.add(d);
         }
-        bumpersLeidos.registrar(posicionActual, bloqueadas);
         return bloqueadas;
     }
 
-    /** Actualiza el modo y saldo de energía si el reto anuncia el sensor grid.energy. */
-    private void actualizarEnergia() throws IOException, InterruptedException {
+    /** Lee la energía con el sensor grid.energy, si el reto lo tiene. */
+    private void leerEnergia() throws IOException, InterruptedException {
         if (!tieneEnergia) {
             modoEnergia = "UNLIMITED";
             energiaRestante = Integer.MAX_VALUE;

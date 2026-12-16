@@ -10,7 +10,11 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Envío y recepción de mensajes FIPA ACL. Todos los agentes pasan por aquí. */
+/**
+ * Envío y recepción de mensajes FIPA ACL. Todos los agentes pasan por aquí, así que las normas del
+ * protocolo están en un solo sitio: {@link #iniciar} abre una conversación, {@link #responder}
+ * contesta con createReply y {@link #esperar} comprueba emisor, conversación y performativa.
+ */
 public final class Conversacion {
 
     public static final String SANTA = "santa";
@@ -67,6 +71,7 @@ public final class Conversacion {
                 de(emisor), MessageTemplate.MatchConversationId(conversacion));
     }
 
+    /** Cualquier mensaje de ese agente; para cuando la conversación aún no se conoce. */
     public static MessageTemplate de(String emisor) {
         return MessageTemplate.MatchSender(new AID(emisor, AID.ISLOCALNAME));
     }
@@ -104,6 +109,7 @@ public final class Conversacion {
         }
     }
 
+    /** Envía el mensaje y lo muestra por consola, para seguir la traza del protocolo. */
     private static void enviar(Agent emisor, ACLMessage mensaje) {
         mensaje.setReplyWith(nuevoId(emisor.getLocalName()));
         String receptor = ((AID) mensaje.getAllReceiver().next()).getLocalName();

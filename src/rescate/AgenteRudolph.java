@@ -10,9 +10,12 @@ import java.util.regex.Pattern;
 /**
  * Da al buscador un destino cada vez. El REQUEST inicial trae el runId; cada INFORM de llegada se
  * confirma en DBA Lab y se contesta con el destino siguiente, hasta la cabaña.
+ *
+ * <p>Su único comportamiento es una máquina de estados, como en Santa y el buscador.
  */
 public class AgenteRudolph extends Agent {
 
+    // Contenido con el que el buscador avisa de que está en un reno
     private static final Pattern LLEGADA = Pattern.compile("arrived id=(\\d+)");
 
     // Adaptador de DBA Lab para el rol RUDOLPH (se crea en setup si arranca con JADE)
@@ -41,18 +44,21 @@ public class AgenteRudolph extends Agent {
         addBehaviour(new Guia());
     }
 
+    /** Fases del trabajo de Rudolph. */
     private enum Estado {
-        ESPERAR_PETICION,
-        ESPERAR_LLEGADA,
+        ESPERAR_PETICION, // el buscador todavía no ha dado el runId
+        ESPERAR_LLEGADA, // destino comunicado: el buscador está de camino
         FIN
     }
 
+    /** Protocolo completo de Rudolph con el buscador. */
     private final class Guia extends SimpleBehaviour {
         private Estado estado = Estado.ESPERAR_PETICION;
         private String conversacion;
         private String runId;
         private Objetivo objetivo;
 
+        /** Ejecuta el estado actual. */
         @Override
         public void action() {
             try {
@@ -67,6 +73,7 @@ public class AgenteRudolph extends Agent {
             }
         }
 
+        /** REQUEST con el runId: contesta AGREE y, a continuación, INFORM con el primer reno. */
         private void atenderPeticion() throws ErrorProtocolo {
             ACLMessage peticion =
                     Conversacion.esperar(
@@ -81,6 +88,7 @@ public class AgenteRudolph extends Agent {
             comunicarObjetivo(peticion, () -> lab.primerObjetivo(runId));
         }
 
+        /** INFORM de llegada a un reno: lo confirma en DBA Lab y comunica el destino siguiente. */
         private void atenderLlegada() throws ErrorProtocolo {
             ACLMessage llegada =
                     Conversacion.esperar(
@@ -102,6 +110,11 @@ public class AgenteRudolph extends Agent {
             comunicarObjetivo(llegada, () -> lab.confirmarRecogida(runId, objetivo.id()));
         }
 
+        /**
+         * Obtiene un destino de DBA Lab y responde al mensaje con INFORM, o con FAILURE si falla.
+         *
+         * @param consulta operación que pide el destino: el primero o el siguiente a un reno
+         */
         private void comunicarObjetivo(ACLMessage mensaje, Consulta consulta) {
             try {
                 objetivo = consulta.hacer();
@@ -122,6 +135,7 @@ public class AgenteRudolph extends Agent {
             return estado == Estado.FIN;
         }
 
+        /** Al acabar el protocolo, el agente termina. */
         @Override
         public int onEnd() {
             doDelete();
@@ -129,6 +143,7 @@ public class AgenteRudolph extends Agent {
         }
     }
 
+    /** Operación de DBA Lab que devuelve un destino. */
     private interface Consulta {
         Objetivo hacer() throws Exception;
     }

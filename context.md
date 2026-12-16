@@ -2,7 +2,7 @@
 # DBA · Práctica 2 — Contexto compartido y guía de continuidad
 
 **Asignatura:** Diseño Basado en Agentes (UGR) · Curso 2026/2027  
-**Última actualización del contexto:** 13/12/2026 (la sección 10 recoge la Práctica 3)
+**Última actualización del contexto:** 16/12/2026 (la sección 10 recoge la Práctica 3)
 **Uso previsto:** incorporar este documento al repositorio y proporcionarlo como contexto a los asistentes de IA de los cuatro integrantes. **No sustituye los guiones oficiales ni el código fuente.**
 
 > **Regla de trabajo para cualquier asistente:** distinguir entre **requisito del profesor**, **decisión del grupo**, **hecho verificado** y **pendiente de verificar**. Nunca tratar una compilación como prueba de funcionamiento, ni una ejecución correcta como validación definitiva del diseño. Revisar primero la versión más reciente de la rama correspondiente y los documentos docentes antes de proponer cambios.
@@ -569,7 +569,7 @@ Los 7 puntos del M2 están asegurados. **El M3 no es viable con `PoliticaGridV2`
 
 ### 10.2 Qué hay en la rama `martin/p3-protocolo`
 
-- **Paquete `rescate`:** `AgenteSanta`, `AgenteBuscador`, `AgenteRudolph` y `AgenteElfo`. Cada uno recibe por constructor lo que necesita; `LanzadorRescate` los arranca con `acceptNewAgent`, sin argumentos de JADE.
+- **Paquete `rescate`:** `AgenteSanta`, `AgenteBuscador`, `AgenteRudolph` y `AgenteElfo`. Cada uno crea su conexión en `setup()`; `LanzadorRescate` los arranca con `createNewAgent`, sin argumentos (ver 10.4). Los constructores con parámetros son solo para las pruebas.
 - **Protocolo:** `docs/protocolo.md` y `docs/diagrama-secuencia.{puml,svg,png}`. CFP solo al buscador; la entrega cierra el mismo Contract Net con `INFORM`; Rudolph responde `AGREE` y después `INFORM`. **[POR VALIDAR]** con el profesor.
 - **Conexión con DBA Lab:** `ClienteRescate` (rutas `/agents/{agentTypeId}` y roles de `GET /challenges/{id}`), `LaboratorioDba` (Santa y Rudolph) y `EntornoBuscadorDba`. Esto cubre buena parte de la tarea de Pedro del plan: revisarlo en lugar de rehacerlo.
 - **Recuperación ante cortes:** si se pierde la respuesta de una acción, se consulta `GET actions/last` y solo se repite si no quedó registrada; las lecturas se repiten. Hasta 4 minutos de espera.
@@ -583,7 +583,7 @@ Los 7 puntos del M2 están asegurados. **El M3 no es viable con `PoliticaGridV2`
 ### 10.4 Cambios en la rama `pedro/p3-dba-optimizacion` (13/12/2026)
 
 - **Reducción de peticiones en `EntornoBuscadorDba`:** de 4 a 2 peticiones HTTP por paso intermedio (`grid.bumpers` + movimiento). La posición y la energía se mantienen en local tras cada movimiento `APPLIED`; `grid.position` se lee al inicio, tras cualquier rechazo o error, y para confirmar la llegada oficial al destino (con re-sincronización de `bumpers` y `energy` si hubiera desfase).
-- **Endurecimiento en `ClienteRescate` y `LaboratorioDba`:** consulta por `GET /actions/{actionId}` cuando una acción queda `STARTED`, verificación de `input` al recuperar con `GET /actions/last` (tolerando campos `null` opcionales en `request`), comprobación de `environmentType == GRID_2D` y `missionType == RESCUE`, roles obligatorios, guardia ante `kind=NONE` en Rudolph y soporte opcional de `grid.energy` según `sensorCodes` de `PRINCIPAL`.
+- **Endurecimiento en `ClienteRescate` y `LaboratorioDba`:** consulta por `GET /actions/{actionId}` cuando una acción queda `STARTED`, comprobación de `environmentType == GRID_2D` y `missionType == RESCUE`, roles obligatorios, guardia ante `kind=NONE` en Rudolph y soporte opcional de `grid.energy` según `sensorCodes` de `PRINCIPAL`.
 - **Arranque estándar JADE sin argumentos (`Pr1.pdf`):** `LanzadorRescate` arranca los 4 agentes con `createNewAgent(..., null)` y cada uno inicializa de forma autónoma su propio entorno/cliente en `setup()` (sin compartir objetos en memoria).
 - **Comportamiento único en `AgenteBuscador`:** la navegación por pasos se integra en `Protocolo`, eliminando `BucleNavegacion` y evitando que un comportamiento añada otros comportamientos dinámicamente.
 - **Documentación y pruebas:** añadidos comentarios estilo P2 en los 9 archivos modificados/creados; añadida `test/rescate/EntornoBuscadorDbaPrueba.java` y ampliada `test/rescate/RecuperacionPrueba.java`. **Verificado en local:** las 10 pruebas de `pruebas-locales` superadas con JDK 27. Pendiente: una ejecución real de humo en DBA Lab (p. ej. reto 20) y revisión/PR con Martín.
@@ -591,10 +591,11 @@ Los 7 puntos del M2 están asegurados. **El M3 no es viable con `PoliticaGridV2`
 ### 10.5 Pendiente
 
 - ~~Navegación para el M3 (Rodrigo)~~: hecho, ver 10.6.
+- ~~Memoria breve~~: escrita en `docs/memoria.md`. Falta que la revise el grupo.
 - **[POR VALIDAR] Decisión del grupo** sobre sustituir `PoliticaGridV2` por `PoliticaGridMemoria` en el buscador (el punto 9 de la sección 9 lo exige). Las pruebas de 10.6 están a favor.
-- Revisar y mezclar las ramas `pedro/p3-dba-optimizacion` y `rodrigo/p3-navegacion` antes de la entrega del 16/12.
-- `BancoRescateGrid` con mapas de 10.000 × 10.000: su A* de referencia se rinde a los 30 millones de nodos y entonces descarta el destino, así que las misiones generadas salen demasiado cortas. Cambiarlo por un BFS exacto por niveles. No bloquea nada: el M3 real ya está resuelto.
-- Enseñar el diagrama de secuencia al profesor y cerrar la memoria y el vídeo (Cristina).
+- ~~Mezclar las ramas `pedro/p3-dba-optimizacion` y `rodrigo/p3-navegacion`~~: en `main` desde el 15/12.
+- ~~`BancoRescateGrid`: camino óptimo en mapas de 10.000 × 10.000~~: ahora usa una búsqueda en anchura exacta (10.7).
+- Enseñar el diagrama de secuencia al profesor y cerrar el vídeo (Cristina).
 
 ### 10.6 Navegación con memoria del mapa: `PoliticaGridMemoria` (Rodrigo, 14/12/2026)
 
@@ -610,7 +611,7 @@ Rama `rodrigo/p3-navegacion`, creada desde `pedro/p3-dba-optimizacion`.
 
 - **A* adaptativo.** Al terminar cada búsqueda, las celdas expandidas aprenden H = f* − g, igual que LRTA* aprende H (Tema 2). La siguiente búsqueda hacia el mismo destino no vuelve a abrir esa zona. Sigue siendo admisible porque los costes solo suben (lo desconocido pasa a bloqueado, nunca al revés).
 - **Sin ciclos.** Cada replanificación usa todo lo aprendido: nunca reintenta un camino que sabe cortado. Por eso no hace falta el «plan B ante ciclos» del reparto. Si el destino está encerrado, explora lo alcanzable y se para con `ParadaNavegacion` sin chocar.
-- **Multidestino.** `reiniciar()` (al recibir cada reno) descarta el plan pero conserva el mapa; `olvidarMapa()` (al unirse a un run) lo borra.
+- **Multidestino.** `reiniciar()` (al recibir cada reno) descarta el plan pero conserva el mapa; `EntornoBuscador.unirse()` lo borra al empezar otro run.
 - **Energía.** Solo se mueve si quedan al menos 2 unidades: tras moverse debe quedar 1, o el run termina antes de la entrega.
 - **Salvaguarda.** Nunca devuelve una dirección con bumper `true`.
 
@@ -620,7 +621,6 @@ Rama `rodrigo/p3-navegacion`, creada desde `pedro/p3-dba-optimizacion`.
 |---|---|
 | `src/grid/PoliticaGridMemoria.java` | La política (nueva) |
 | `src/grid/MapaConocido.java` | Celdas visitadas y bloqueadas percibidas en el run (nueva) |
-| `src/grid/TablaCeldas.java` | Tabla hash primitiva celda → int (nueva). `HashMap<Long, …>` no sirve: el hash de `Long` para `x << 32 \| y` vale `x ^ y`, miles de celdas colisionan y el banco se quedaba bloqueado |
 | `src/rescate/AgenteBuscador.java` | Usa `PoliticaGridMemoria` en lugar de `PoliticaGridV2` |
 | `src/rescate/EntornoBuscadorDba.java` | En una celda ya visitada reutiliza los bumpers leídos entonces: el paso cuesta 1 petición en vez de 2 |
 | `test/grid/PoliticaGridMemoriaPrueba.java` | Pruebas unitarias (nueva, incluida en `pruebas-locales`) |
@@ -653,6 +653,21 @@ El resultado se toma del «HoHoHo!» de Santa, que `AgenteSanta` solo envía si 
 
 - **El M3** es un laberinto de pasillos con muros cada 50 celdas. Los tramos costaron entre ×1,2 y ×1,7 la distancia Manhattan; los primeros fueron los más caros, cuando aún no conocía el mapa.
 - **Tiempo:** ≈ 0,21 s por movimiento. Es casi todo red: lectura de bumpers (~80 ms por la VPN, omitida en celdas ya visitadas), movimiento (~80 ms) y la pausa de 50 ms del bucle (`DELAY_PREDETERMINADO_MS`, indicación del profesor). Para repetir el M3: equipo enchufado, sin suspender (se lanzó con `systemd-inhibit`), VPN conectada y sin otros runs abiertos.
+
+### 10.7 Simplificación y documentación (Martín, 16/12/2026)
+
+Rama `martin/p3-codigo-salida`, creada desde `main`. No cambia el protocolo.
+
+- **`PoliticaGridMemoria`:** mismo algoritmo con `HashMap` y `PriorityQueue` de Java, dividido en funciones cortas. Se eliminan `TablaCeldas` y el montículo propio. `HashMap` ya no se degrada porque `Posicion` define un `hashCode` distinto para cada celda.
+- **Un solo `MapaConocido`:** lo crea `EntornoBuscador`; la política anota en él y el entorno lo consulta para no releer bumpers. Antes había dos copias.
+- **`ClienteRescate`:** al recuperar una acción basta con su `actionId`; se elimina la comparación del `input`.
+- **`LanzadorRescate`:** termina con 0 solo si DBA Lab confirma la entrega.
+- **`BancoRescateGrid`:** el camino óptimo se calcula con una búsqueda en anchura exacta.
+- **Documentación:** `docs/memoria.md`, `rescate/package-info.java` y comentarios en las clases y en cada estado de los agentes.
+
+**[VERIFICADO en simulación]** La versión nueva elige los mismos movimientos que la anterior, paso a paso, en 11 laberintos completos de 100 y 1.000 de lado y en los primeros 60.000 movimientos de dos de 10.000 (unos 0,5 ms por paso de media). Pasan las 11 pruebas locales.
+
+**[VERIFICADO en DBA Lab, 16/12/2026]** M1 (run 5275) y M2 (run 5276), antes de esta simplificación. **[POR VALIDAR]** Un M1 real con el código simplificado.
 
 ---
 

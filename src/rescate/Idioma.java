@@ -19,6 +19,7 @@ public enum Idioma {
         this.fin = fin;
     }
 
+    /** Añade las expresiones de inicio y fin de este idioma a un cuerpo. */
     public String envolver(String cuerpo) {
         return inicio + cuerpo + fin;
     }

@@ -23,6 +23,7 @@ final class Traductor {
         return traducir(Idioma.GENERACION_Z.envolver(cuerpo));
     }
 
+    /** REQUEST al elfo con el texto y espera del INFORM con la traducción. */
     private String traducir(String texto) throws ErrorProtocolo {
         String conversacion = Conversacion.nuevoId("traduccion");
         Conversacion.iniciar(

@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -31,9 +30,8 @@ public class ClienteRescate extends ClienteHttpDba {
     // Número de consultas /actions/last sin registro antes de asumir que el POST no llegó
     private static final int CONSULTAS_ANTES_DE_REPETIR = 3;
 
-    /** Capacidades y tipo de participante anunciados para un rol en GET /challenges/{id}. */
-    public record Participante(
-            int agentTypeId, Set<String> sensorCodes, Set<String> actionCodes) {}
+    /** Identificador y sensores de un rol, tal como los anuncia GET /challenges/{id}. */
+    public record Participante(int agentTypeId, Set<String> sensorCodes) {}
 
     private final long pausaMs;
 
@@ -86,25 +84,13 @@ public class ClienteRescate extends ClienteHttpDba {
                 int agentTypeId = datos.get("agentTypeId").getAsInt();
                 participantes.put(
                         roleCode,
-                        new Participante(
-                                agentTypeId,
-                                leerConjunto(datos, "sensorCodes"),
-                                leerConjunto(datos, "actionCodes")));
+                        new Participante(agentTypeId, leerConjunto(datos, "sensorCodes")));
             }
         }
         return Map.copyOf(participantes);
     }
 
-    /** Versión simplificada de getParticipantes que devuelve solo el agentTypeId de cada rol. */
-    public Map<String, Integer> getRoles(long retoId) throws IOException, InterruptedException {
-        Map<String, Integer> roles = new HashMap<>();
-        for (var entrada : getParticipantes(retoId).entrySet()) {
-            roles.put(entrada.getKey(), entrada.getValue().agentTypeId());
-        }
-        return roles;
-    }
-
-    /** Convierte un array JSON de códigos de sensores o acciones en un conjunto inmutable. */
+    /** Convierte un array JSON de códigos en un conjunto inmutable. */
     private static Set<String> leerConjunto(JsonObject objeto, String campo) {
         if (!objeto.has(campo) || !objeto.get(campo).isJsonArray()) return Set.of();
         Set<String> codigos = new HashSet<>();
@@ -133,7 +119,7 @@ public class ClienteRescate extends ClienteHttpDba {
             r = enviarPost(rutaAcciones, cuerpo.toString());
         } catch (IOException | ErrorHttp e) {
             if (!esPasajero(e)) throw e;
-            r = recuperar(rutaAcciones, cuerpo, limite);
+            r = recuperar(rutaAcciones, cuerpo.toString(), limite);
         }
 
         // Si el servidor registró la acción pero sigue en curso, sondear por su actionId
@@ -172,28 +158,24 @@ public class ClienteRescate extends ClienteHttpDba {
     }
 
     /**
-     * Averigua el resultado de una acción cuya respuesta se perdió o devolvió error transitorio.
-     * Consulta /actions/last antes de repetir el POST para no duplicar sorteos ni movimientos.
+     * Averigua qué pasó con una acción cuya respuesta se perdió. Repetirla sin más podría aplicarla
+     * dos veces, así que pregunta por la última acción registrada y solo la reenvía si, tras varias
+     * consultas, no consta en DBA Lab.
+     *
+     * @return la acción registrada, que todavía puede estar en curso
      */
-    private JsonObject recuperar(String rutaAcciones, JsonObject cuerpo, long limite)
+    private JsonObject recuperar(String rutaAcciones, String cuerpo, long limite)
             throws IOException, InterruptedException {
-        String cuerpoJson = cuerpo.toString();
-        System.err.println("Acción sin respuesta, se consulta su resultado: " + cuerpoJson);
-        int sinRegistro = 0;
+        System.err.println("Acción sin respuesta, se consulta su resultado: " + cuerpo);
+        int consultas = 0;
         while (System.currentTimeMillis() < limite) {
             if (pausaMs > 0) Thread.sleep(pausaMs);
             try {
-                JsonObject ultima = consultarUltima(rutaAcciones, cuerpo);
-                if (ultima != null) {
-                    if (!enCurso(ultima)) return ultima;
-                    return esperarResultado(
-                            rutaAcciones, ultima.get("actionId").getAsLong(), limite);
-                } else if (++sinRegistro >= CONSULTAS_ANTES_DE_REPETIR) {
-                    // Solo tras varias consultas sin rastro se reenvía la petición
-                    sinRegistro = 0;
-                    JsonObject r = enviarPost(rutaAcciones, cuerpoJson);
-                    if (!enCurso(r)) return r;
-                    return esperarResultado(rutaAcciones, r.get("actionId").getAsLong(), limite);
+                JsonObject ultima = consultarUltima(rutaAcciones);
+                if (ultima != null) return ultima;
+                consultas++;
+                if (consultas % CONSULTAS_ANTES_DE_REPETIR == 0) {
+                    return enviarPost(rutaAcciones, cuerpo);
                 }
             } catch (IOException | ErrorHttp e) {
                 if (!esPasajero(e)) throw e;
@@ -219,55 +201,20 @@ public class ClienteRescate extends ClienteHttpDba {
     }
 
     /**
-     * Devuelve la última acción registrada en /actions/last si es posterior a la última confirmada
-     * del rol y coincide su bloque input con la petición pendiente; si no, devuelve null.
+     * Última acción registrada, si es posterior a la última confirmada; null si la pendiente no ha
+     * llegado a DBA Lab. Basta con el número: cada rol lo usa un solo agente, que no envía otra
+     * acción hasta resolver la anterior.
      */
-    private JsonObject consultarUltima(String rutaAcciones, JsonObject cuerpo)
+    private JsonObject consultarUltima(String rutaAcciones)
             throws IOException, InterruptedException {
         try {
             JsonObject ultima = enviarGet(rutaAcciones + "/last");
             long id = ultima.get("actionId").getAsLong();
-            if (id <= confirmadas.getOrDefault(rutaAcciones, 0L)) return null;
-            if (ultima.has("input") && ultima.get("input").isJsonObject()) {
-                if (!coincideInput(ultima.getAsJsonObject("input"), cuerpo)) return null;
-            }
-            return ultima;
+            return id > confirmadas.getOrDefault(rutaAcciones, 0L) ? ultima : null;
         } catch (ErrorHttp e) {
-            if (e.estado() == 404) return null;
+            if (e.estado() == 404) return null; // el rol aún no ha hecho ninguna acción
             throw e;
         }
-    }
-
-    /** Comprueba que actionCode y, si procede, request coincidan con la acción pendiente. */
-    private boolean coincideInput(JsonObject input, JsonObject esperado) {
-        String accionInput = leerTexto(input, "actionCode");
-        String accionEsperada = leerTexto(esperado, "actionCode");
-        if (!Objects.equals(accionInput, accionEsperada)) return false;
-        if (!esperado.has("request")) return true;
-        JsonElement reqInput = input.get("request");
-        JsonElement reqEsperado = esperado.get("request");
-        if (reqInput == null || !reqInput.isJsonObject() || !reqEsperado.isJsonObject()) {
-            return Objects.equals(reqInput, reqEsperado);
-        }
-        return objetosEquivalentesSinNulos(
-                reqInput.getAsJsonObject(), reqEsperado.getAsJsonObject());
-    }
-
-    /** Compara dos objetos JSON ignorando propiedades opcionales con valor null. */
-    private static boolean objetosEquivalentesSinNulos(JsonObject a, JsonObject b) {
-        for (var entry : a.entrySet()) {
-            JsonElement valA = entry.getValue();
-            if (valA == null || valA.isJsonNull()) continue;
-            JsonElement valB = b.get(entry.getKey());
-            if (!Objects.equals(valA, valB)) return false;
-        }
-        for (var entry : b.entrySet()) {
-            JsonElement valB = entry.getValue();
-            if (valB == null || valB.isJsonNull()) continue;
-            JsonElement valA = a.get(entry.getKey());
-            if (!Objects.equals(valA, valB)) return false;
-        }
-        return true;
     }
 
     /** Indica si una acción sigue ejecutándose en el servidor. */

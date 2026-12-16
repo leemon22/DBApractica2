@@ -4,7 +4,10 @@ import base.EstadoControl;
 
 import java.io.IOException;
 
-/** Operaciones de DBA Lab con el rol SANTA. La implementación real va en la capa de DBA Lab. */
+/**
+ * Operaciones de DBA Lab con el rol SANTA. La implementación real es {@link LaboratorioDba}; las
+ * pruebas usan otra en memoria.
+ */
 public interface LaboratorioSanta {
 
     /** POST /runs. El estado devuelto contiene el runId. */

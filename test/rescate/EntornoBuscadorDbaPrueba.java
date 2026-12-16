@@ -193,7 +193,9 @@ public final class EntornoBuscadorDbaPrueba {
             entorno.unirse("7");
             entorno.fijarObjetivo(new Posicion(5, 0));
 
-            entorno.leerSensores(); // (0,0): sincronización, lee bumpers
+            // Quien anota en el mapa es la política; aquí se hace a mano
+            SensoresGrid primera = entorno.leerSensores(); // (0,0): sincronización, lee bumpers
+            entorno.getMapa().registrar(primera.posicion(), primera.bloqueadas());
             entorno.ejecutarAccion(Direccion.ESTE);
             entorno.leerSensores(); // (1,0): celda nueva, lee bumpers
             exigir(estado.bumperCalls == 2, "Dos celdas nuevas, dos lecturas de bumpers");

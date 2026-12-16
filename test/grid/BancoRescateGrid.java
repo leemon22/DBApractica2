@@ -3,9 +3,9 @@ package grid;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.PriorityQueue;
 import java.util.Random;
 import java.util.Set;
 
@@ -85,8 +85,6 @@ public final class BancoRescateGrid {
         long repetidas; // movimientos a celdas ya visitadas: no hace falta leer bumpers
         long nanosCalculo;
         long maxNanosPaso;
-        int planificaciones;
-        long nodos;
         long peorTramoExtra;
     }
 
@@ -138,10 +136,10 @@ public final class BancoRescateGrid {
             public void nuevoDestino() {
                 v2.reiniciar();
             }
-        }, null));
+        }));
 
         PoliticaGridMemoria memoria = new PoliticaGridMemoria();
-        Resultado r = recorrer(mapa, mision, new Navegador() {
+        imprimir("Memoria", mision, recorrer(mapa, mision, new Navegador() {
             public Direccion decidir(SensoresGrid s) {
                 return memoria.aplicar(s);
             }
@@ -149,18 +147,16 @@ public final class BancoRescateGrid {
             public void nuevoDestino() {
                 memoria.reiniciar();
             }
-        }, memoria);
-        imprimir("Memoria", mision, r);
+        }));
     }
 
     // --- Simulación ---
 
-    private static Resultado recorrer(Mapa mapa, Mision mision, Navegador nav,
-            PoliticaGridMemoria memoria) {
+    private static Resultado recorrer(Mapa mapa, Mision mision, Navegador nav) {
         Resultado r = new Resultado();
-        TablaCeldas visitadas = new TablaCeldas(1 << 16);
+        Set<Posicion> visitadas = new HashSet<>();
         Posicion pos = mision.inicio();
-        visitadas.poner(MapaConocido.clave(pos.x(), pos.y()), 1);
+        visitadas.add(pos);
         for (int t = 0; t < mision.destinos().size(); t++) {
             Posicion destino = mision.destinos().get(t);
             nav.nuevoDestino();
@@ -188,16 +184,10 @@ public final class BancoRescateGrid {
                 }
                 pos = pos.mover(d);
                 r.movimientos++;
-                long clave = MapaConocido.clave(pos.x(), pos.y());
-                if (visitadas.contiene(clave)) r.repetidas++;
-                else visitadas.poner(clave, 1);
+                if (!visitadas.add(pos)) r.repetidas++;
             }
             r.tramosCompletos++;
             r.peorTramoExtra = Math.max(r.peorTramoExtra, pasos - mision.optimos()[t]);
-        }
-        if (memoria != null) {
-            r.planificaciones = memoria.getPlanificaciones();
-            r.nodos = memoria.getNodosExpandidos();
         }
         return r;
     }
@@ -222,10 +212,6 @@ public final class BancoRescateGrid {
                 r.movimientos, ratio, r.peorTramoExtra, r.repetidas));
         sb.append(String.format(", cálculo %.1f s (máx %.0f ms/paso)", r.nanosCalculo / 1e9,
                 r.maxNanosPaso / 1e6));
-        if (r.planificaciones > 0) {
-            sb.append(String.format(", %d planes, %.1f M nodos", r.planificaciones,
-                    r.nodos / 1e6));
-        }
         sb.append(", DBA Lab ≈");
         for (double s : SEGUNDOS_POR_MOVIMIENTO) {
             sb.append(String.format(" %.1f h (%.2f s/mov)", r.movimientos * s / 3600.0, s));
@@ -348,35 +334,28 @@ public final class BancoRescateGrid {
         }
     }
 
-    /** A* con el mapa completo: la referencia de lo mínimo posible. -1 si no hay camino. */
-    private static int caminoMasCorto(Mapa mapa, Posicion a, Posicion b) {
-        if (a.equals(b)) return 0;
-        TablaCeldas g = new TablaCeldas(1 << 16);
-        // Prioridad f y, en empate, más g primero; el nodo va en un array paralelo
-        PriorityQueue<long[]> abiertos = new PriorityQueue<>(
-                (p, q) -> p[0] != q[0] ? Long.compare(p[0], q[0]) : Long.compare(q[1], p[1]));
-        long inicio = MapaConocido.clave(a.x(), a.y());
-        g.poner(inicio, 0);
-        abiertos.add(new long[]{a.distanciaManhattan(b), 0, inicio});
-        int expandidos = 0;
-        while (!abiertos.isEmpty() && expandidos++ < 30_000_000) {
-            long[] e = abiertos.poll();
-            int gn = (int) e[1];
-            long nodo = e[2];
-            if (gn > g.obtener(nodo, Integer.MAX_VALUE)) continue;
-            int x = (int) (nodo >> 32);
-            int y = (int) nodo;
-            if (x == b.x() && y == b.y()) return gn;
-            for (Direccion d : Direccion.values()) {
-                int nx = x + d.dx();
-                int ny = y + d.dy();
-                if (!mapa.libre(nx, ny)) continue;
-                long k = MapaConocido.clave(nx, ny);
-                if (g.obtener(k, Integer.MAX_VALUE) <= gn + 1) continue;
-                g.poner(k, gn + 1);
-                abiertos.add(new long[]{gn + 1 + Math.abs(b.x() - nx) + Math.abs(b.y() - ny),
-                    gn + 1, k});
+    /**
+     * Búsqueda en anchura con el mapa completo: la referencia de lo mínimo posible. Avanza por
+     * niveles, así que el primer nivel que contiene la meta es su distancia. -1 si no hay camino.
+     */
+    private static int caminoMasCorto(Mapa mapa, Posicion origen, Posicion meta) {
+        BitSet vistas = new BitSet(mapa.lado() * mapa.lado());
+        vistas.set(origen.y() * mapa.lado() + origen.x());
+        List<Posicion> nivel = List.of(origen);
+        for (int distancia = 0; !nivel.isEmpty(); distancia++) {
+            List<Posicion> siguiente = new ArrayList<>();
+            for (Posicion celda : nivel) {
+                if (celda.equals(meta)) return distancia;
+                for (Direccion d : Direccion.values()) {
+                    Posicion vecina = celda.mover(d);
+                    int indice = vecina.y() * mapa.lado() + vecina.x();
+                    if (mapa.libre(vecina.x(), vecina.y()) && !vistas.get(indice)) {
+                        vistas.set(indice);
+                        siguiente.add(vecina);
+                    }
+                }
             }
+            nivel = siguiente;
         }
         return -1;
     }

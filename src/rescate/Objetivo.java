@@ -28,6 +28,7 @@ public record Objetivo(Tipo tipo, int id, Posicion posicion) {
         return "kind=" + tipo + " id=" + id + " x=" + posicion.x() + " y=" + posicion.y();
     }
 
+    /** Interpreta el contenido de un mensaje de Rudolph; es la inversa de aContenido. */
     public static Objetivo deContenido(String contenido) throws ErrorProtocolo {
         Matcher m = FORMATO.matcher(contenido == null ? "" : contenido);
         if (!m.matches()) throw new ErrorProtocolo("Destino con formato incorrecto: " + contenido);

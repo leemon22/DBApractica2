@@ -34,4 +34,13 @@ public record Posicion(int x, int y) {
         Objects.requireNonNull(direccion, "La dirección no puede ser nula");
         return new Posicion(x + direccion.dx(), y + direccion.dy());
     }
+
+    /**
+     * Código distinto para cada celda de cualquier mapa de la práctica. El que genera Java para un
+     * record (31 * x + y) se repite mucho en mapas grandes y haría muy lentos HashMap y HashSet.
+     */
+    @Override
+    public int hashCode() {
+        return x * 100_003 + y;
+    }
 }
