@@ -68,10 +68,14 @@ public final class ProtocoloRescatePrueba {
         var copia = new ByteArrayOutputStream();
         System.setOut(new PrintStream(copia, true, StandardCharsets.UTF_8));
         try {
-            LanzadorRescate.ejecutar(
-                    new AgenteSanta(lab, 20),
-                    new AgenteBuscador(lab.entornoBuscador(), 0),
-                    new AgenteRudolph(lab));
+            boolean cumplida =
+                    LanzadorRescate.ejecutar(
+                            new AgenteSanta(lab, 20),
+                            new AgenteBuscador(lab.entornoBuscador(), 0),
+                            new AgenteRudolph(lab));
+            exigir(
+                    cumplida == (lab.estado() == RunStatus.SUCCEEDED),
+                    "El lanzador debe informar del resultado de la misión");
         } finally {
             System.setOut(consola);
         }

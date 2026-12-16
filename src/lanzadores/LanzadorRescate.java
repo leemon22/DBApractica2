@@ -23,24 +23,31 @@ public class LanzadorRescate {
 
     private LanzadorRescate() {}
 
-    /** Fija opcionalmente dba.challenge.id desde la línea de órdenes y lanza la misión. */
+    /**
+     * Fija opcionalmente dba.challenge.id desde la línea de órdenes y lanza la misión. Termina con
+     * código 0 solo si DBA Lab confirma la entrega; en cualquier otro caso, con 1.
+     */
     public static void main(String[] args) {
-        int salida = 0;
+        int salida = 1;
         try {
             if (args.length > 0) {
                 long retoId = Long.parseLong(args[0].trim());
                 System.setProperty("dba.challenge.id", String.valueOf(retoId));
             }
-            ejecutar();
+            if (ejecutar()) salida = 0;
+            else System.err.println("La misión no se ha completado.");
         } catch (Exception e) {
             System.err.println("Error en el rescate: " + e.getMessage());
-            salida = 1;
         }
         System.exit(salida);
     }
 
-    /** Arranca los cuatro agentes con createNewAgent (sin argumentos) y espera su finalización. */
-    public static void ejecutar() throws Exception {
+    /**
+     * Arranca los cuatro agentes con createNewAgent (sin argumentos) y espera su finalización.
+     *
+     * @return true si la misión se ha completado
+     */
+    public static boolean ejecutar() throws Exception {
         ejecutarEnContenedor(
                 contenedor -> {
                     // Santa va la última: su CFP tiene que encontrar ya a los demás.
@@ -53,11 +60,16 @@ public class LanzadorRescate {
                     esperarFin(buscador);
                     esperarFin(santa);
                 });
+        return AgenteSanta.isMisionCumplida();
     }
 
-    /** Arranca la misión con instancias preconstruidas (pensado para pruebas simuladas). */
-    public static void ejecutar(AgenteSanta santa, AgenteBuscador buscador, AgenteRudolph rudolph)
-            throws Exception {
+    /**
+     * Arranca la misión con instancias preconstruidas (pensado para pruebas simuladas).
+     *
+     * @return true si la misión se ha completado
+     */
+    public static boolean ejecutar(
+            AgenteSanta santa, AgenteBuscador buscador, AgenteRudolph rudolph) throws Exception {
         ejecutarEnContenedor(
                 contenedor -> {
                     // Santa va la última: su CFP tiene que encontrar ya a los demás.
@@ -69,6 +81,7 @@ public class LanzadorRescate {
                     esperarFin(finBuscador);
                     esperarFin(finSanta);
                 });
+        return AgenteSanta.isMisionCumplida();
     }
 
     /** Crea el contenedor JADE, ejecuta la secuencia de arranque y lo cierra al terminar. */

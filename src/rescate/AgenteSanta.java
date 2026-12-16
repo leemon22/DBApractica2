@@ -28,6 +28,14 @@ public class AgenteSanta extends Agent {
     private String runId;
     private boolean runAbierto;
 
+    // Estática porque el lanzador la consulta cuando el agente ya ha terminado
+    private static volatile boolean misionCumplida;
+
+    /** Indica si DBA Lab confirmó la entrega en la última misión lanzada. */
+    public static boolean isMisionCumplida() {
+        return misionCumplida;
+    }
+
     /** Constructor sin argumentos para instanciación estándar de JADE. */
     public AgenteSanta() {}
 
@@ -40,6 +48,7 @@ public class AgenteSanta extends Agent {
     /** Inicializa el entorno de Santa si falta y registra su único comportamiento. */
     @Override
     protected void setup() {
+        misionCumplida = false;
         if (lab == null) {
             try {
                 Configuracion config = new Configuracion();
@@ -186,6 +195,7 @@ public class AgenteSanta extends Agent {
                 System.err.println("Santa no ha podido comprobar la entrega: " + e.getMessage());
                 motivo = ERROR_LAB;
             }
+            misionCumplida = entregado;
             if (entregado) {
                 Conversacion.responder(myAgent, aviso, ACLMessage.INFORM, DESPEDIDA);
             } else {
