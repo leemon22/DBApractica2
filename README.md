@@ -410,9 +410,9 @@ make banco-rescate         # compara la navegación de las partes 2 y 3 en mapas
 
 | Mapa | Run | Estado final | Movimientos |
 |---|---|---|---|
-| M1 (reto 20) | 5275 | `SUCCEEDED` / `RESCUE_DELIVERED` | entre 300 y 400 |
-| M2 (reto 21) | 5276 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 4.750 |
-| M3 (reto 22) | 5029 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 48.750 |
+| M1 (reto 20) | 5329 | `SUCCEEDED` / `RESCUE_DELIVERED` | entre 300 y 400 |
+| M2 (reto 21) | 5330 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 4.750 |
+| M3 (reto 22) | 5331 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 48.750 |
 
 ---
 

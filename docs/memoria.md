@@ -55,8 +55,8 @@ La política de la práctica 2 (Bug0) decide solo con los muros que toca en cada
 
 | Mapa | Run | Resultado | Movimientos | Duración |
 | --- | --- | --- | --- | --- |
-| M1 (reto 20) | 5275 | `SUCCEEDED` / `RESCUE_DELIVERED` | entre 300 y 400 | 1 min |
-| M2 (reto 21) | 5276 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 4.750 | 12 min |
-| M3 (reto 22) | 5029 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 48.750 | 2 h 54 min |
+| M1 (reto 20) | 5329 | `SUCCEEDED` / `RESCUE_DELIVERED` | entre 300 y 400 | 1 min |
+| M2 (reto 21) | 5330 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 4.750 | 14 min |
+| M3 (reto 22) | 5331 | `SUCCEEDED` / `RESCUE_DELIVERED` | ≈ 48.750 de 60.000 | 2 h 36 min |
 
-Los tres runs son anteriores a la simplificación del código de la navegación (16/12/2026). Se comprobó en simulación que la versión simplificada elige los mismos movimientos, paso a paso, en laberintos de 100, 1.000 y 10.000 celdas de lado.
+Los tres runs son del 16/12/2026, con la versión del código que se entrega.

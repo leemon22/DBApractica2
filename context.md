@@ -667,7 +667,7 @@ Rama `martin/p3-codigo-salida`, creada desde `main`. No cambia el protocolo.
 
 **[VERIFICADO en simulación]** La versión nueva elige los mismos movimientos que la anterior, paso a paso, en 11 laberintos completos de 100 y 1.000 de lado y en los primeros 60.000 movimientos de dos de 10.000 (unos 0,5 ms por paso de media). Pasan las 11 pruebas locales.
 
-**[VERIFICADO en DBA Lab, 16/12/2026]** M1 (run 5275) y M2 (run 5276), antes de esta simplificación. **[POR VALIDAR]** Un M1 real con el código simplificado.
+**[VERIFICADO en DBA Lab, 16/12/2026]** con el código simplificado y el token de Martín: M1 (run 5329), M2 (run 5330) y M3 (run 5331, 2 h 36 min, ≈ 48.750 movimientos y ≈ 11.250 de energía sobrante). Los tres, `SUCCEEDED` / `RESCUE_DELIVERED`.
 
 ---
 
